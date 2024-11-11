@@ -5,45 +5,101 @@
 #include <BLEDevice.h>
 #include <BLEUtils.h>
 #include <BLEServer.h>
+#include <BLE2902.h>
 
 #define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
-#define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 
-BluetoothSerial SerialBT;
+BLECharacteristic *pControlCharacteristic;
+#define CONTROL_CHARACTERISTIC_UUID "ad947654-3f6f-498b-9867-ddcef99fa386"
+BLECharacteristic *pImageCharacteristic;
+#define IMAGE_CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 
-void setup() {
-  Serial.begin(115200);
-  initBT();
-  initCamera();
-}
+BLECharacteristic *pAuthCharacteristic;
+#define AUTH_CHARACTERISTIC_UUID "2432126f-0280-41f0-887e-713f2aa01684"
 
-void initBT(){
-  if(!SerialBT.begin("ESP32CAM-CLASSIC-BT")){
-    Serial.println("An error occurred initializing Bluetooth");
-    ESP.restart();
-  }else{
-    Serial.println("Bluetooth initialized");
+bool isAuthenticated = false;
+const std::string password = "1234";
+
+class AuthCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *pCharacteristic) {
+    std::string value = std::string(pCharacteristic->getValue().c_str());
+    if (value == password) {
+      isAuthenticated = true;
+      Serial.println("Client authenticated");
+    } else {
+      isAuthenticated = false;
+      Serial.println("Authentication failed");
+    }
+  }
+};
+
+void captureAndSendImage() {
+  if (!isAuthenticated) {
+    Serial.println("Client not authenticated");
+    return;
+  }
+  camera_fb_t *fb = esp_camera_fb_get();
+  if (!fb) {
+    Serial.println("Camera capture failed");
+    return;
   }
 
-  SerialBT.register_callback(btCallback);
+  // Send image data in chunks
+  int chunkSize = 20; // BLE packet size limit
+  int length = fb->len;
+  uint8_t *imageData = fb->buf;
+
+  for (int i = 0; i < length; i += chunkSize) {
+    int packetSize = ((i + chunkSize) < length) ? chunkSize : length - i;
+    pImageCharacteristic->setValue(imageData + i, packetSize);
+    pImageCharacteristic->notify();
+    delay(10); // Small delay to ensure stability
+  }
+
+  esp_camera_fb_return(fb);
+  Serial.println("Image was sent!");
+}
+
+class ControlCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *pCharacteristic) {
+    std::string value = std::string(pCharacteristic->getValue().c_str());
+    if (value == "capture" && isAuthenticated) {
+      captureAndSendImage();
+    } else {
+      Serial.println("Unauthorized access attempt");
+    }
+  }
+};
+
+void initBLE(){
+  Serial.println("Starting BLE work!");
+  BLEDevice::init("MyESP32");
+  BLEServer *pServer = BLEDevice::createServer();
+  BLEService *pService = pServer->createService(SERVICE_UUID);
+  Serial.println("Bluetooth initialized");
+  pAuthCharacteristic = pService->createCharacteristic(
+    CONTROL_CHARACTERISTIC_UUID,
+    BLECharacteristic::PROPERTY_WRITE
+  );
+  pAuthCharacteristic->setCallbacks(new AuthCallbacks());
+
+  pControlCharacteristic = pService->createCharacteristic(
+    IMAGE_CHARACTERISTIC_UUID,
+    BLECharacteristic::PROPERTY_WRITE
+  );
+  pControlCharacteristic->setCallbacks(new ControlCallbacks());
+
+  pImageCharacteristic = pService->createCharacteristic(
+    AUTH_CHARACTERISTIC_UUID,
+    BLECharacteristic::PROPERTY_READ |
+    BLECharacteristic::PROPERTY_NOTIFY
+  );
+  pImageCharacteristic->addDescriptor(new BLE2902());
+
+  pService->start();
+  pServer->getAdvertising()->start();
+  Serial.println("Waiting for client connection...");
   Serial.println("The device started, now you can pair it with bluetooth");
-}
-
-void btCallback(esp_spp_cb_event_t event, esp_spp_cb_param_t *param){
-  if(event == ESP_SPP_SRV_OPEN_EVT){
-    Serial.println("Client Connected!");
-  }else if(event == ESP_SPP_DATA_IND_EVT){
-    Serial.printf("ESP_SPP_DATA_IND_EVT len=%d, handle=%d\n\n", param->data_ind.len, param->data_ind.handle);
-    String stringRead = String(*param->data_ind.data);
-    int paramInt = stringRead.toInt() - 48;
-    Serial.printf("paramInt: %d\n", paramInt);
-    setCameraParam(paramInt);
-  }
-}
-
-void writeSerialBT(camera_fb_t *fb){
-  SerialBT.write(fb->buf, fb->len);
-  SerialBT.flush();
 }
 
 void initCamera(){
@@ -88,49 +144,12 @@ void initCamera(){
 
 }
 
-void setCameraParam(int paramInt){
-  sensor_t *s = esp_camera_sensor_get();
-  switch(paramInt){
-    case 4:
-      s->set_framesize(s, FRAMESIZE_UXGA);
-    break;
-
-    case 3:
-      s->set_framesize(s, FRAMESIZE_SXGA);
-    break;
-
-    case 2:
-      s->set_framesize(s, FRAMESIZE_XGA);
-    break;
-
-    case 1:
-      s->set_framesize(s, FRAMESIZE_SVGA);
-    break;
-
-    case 0:
-    default:
-      s->set_framesize(s, FRAMESIZE_VGA);
-    break;
-  }
-
-  capture();
+void setup() {
+  Serial.begin(115200);
+  initCamera();
+  initBLE();
 }
 
-void capture(){
-  camera_fb_t *fb = NULL;
-  esp_err_t res = ESP_OK;
-  fb = esp_camera_fb_get();
-  if(!fb){
-    esp_camera_fb_return(fb);
-    return;
-  }
+void loop() {
 
-  if(fb->format != PIXFORMAT_JPEG){
-    return;
-  }
-
-  writeSerialBT(fb);
-  esp_camera_fb_return(fb);
 }
-
-void loop() { }
