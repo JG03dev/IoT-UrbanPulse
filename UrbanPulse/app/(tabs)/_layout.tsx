@@ -1,13 +1,12 @@
+// app/(tabs)/_layout.tsx
 import React from 'react';
+import { Image, Pressable } from 'react-native';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { Link, Tabs } from 'expo-router';
-import { Pressable } from 'react-native';
-
+import { Tabs } from 'expo-router';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useClientOnlyValue } from '@/components/useClientOnlyValue';
 
-// You can explore the built-in icon families and icons on the web at https://icons.expo.fyi/
 function TabBarIcon(props: {
   name: React.ComponentProps<typeof FontAwesome>['name'];
   color: string;
@@ -22,36 +21,63 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
-        // Disable the static render of the header on web
-        // to prevent a hydration error in React Navigation v6.
-        headerShown: useClientOnlyValue(false, true),
-      }}>
+        // Mantener el header mostrado
+        headerShown: true,
+        // Configuraciones generales del header
+        headerStyle: {
+          backgroundColor: '#333333', // Fondo gris oscuro
+        },
+        headerTitleAlign: 'left',
+        headerTintColor: '#fff', // Color del texto en el header
+      }}
+    >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Tab One',
-          tabBarIcon: ({ color }) => <TabBarIcon name="code" color={color} />,
-          headerRight: () => (
-            <Link href="/modal" asChild>
-              <Pressable>
-                {({ pressed }) => (
-                  <FontAwesome
-                    name="info-circle"
-                    size={25}
-                    color={Colors[colorScheme ?? 'light'].text}
-                    style={{ marginRight: 15, opacity: pressed ? 0.5 : 1 }}
-                  />
-                )}
-              </Pressable>
-            </Link>
+          title: 'Home',
+          tabBarIcon: ({ color }) => <TabBarIcon name="home" color={color} />,
+          // Personalizar el header de la pantalla 'index'
+          headerTitle: (props) => (
+            <Image
+              source={require('../../assets/images/urbanpulse-high-resolution-logo-transparent.png')}
+              style={{ width: 150, height: 30, resizeMode: 'contain' }}
+            />
           ),
+          headerRight: () => (
+            <Pressable
+              onPress={() => {
+                // Aquí puedes manejar la acción al presionar el icono de perfil
+                console.log('Perfil presionado');
+              }}
+              style={{ marginRight: 15 }}
+            >
+              <FontAwesome name="user-circle" size={25} color="#fff" />
+            </Pressable>
+          ),
+          headerStyle: {
+            backgroundColor: '#333333', // Fondo gris oscuro
+          },
         }}
       />
       <Tabs.Screen
-        name="two"
+        name="favorites"
         options={{
-          title: 'Tab Two',
-          tabBarIcon: ({ color }) => <TabBarIcon name="code" color={color} />,
+          title: 'Favorites',
+          tabBarIcon: ({ color }) => <TabBarIcon name="heart" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="stats"
+        options={{
+          title: 'Stats',
+          tabBarIcon: ({ color }) => <TabBarIcon name="line-chart" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="news"
+        options={{
+          title: 'Novedades',
+          tabBarIcon: ({ color }) => <TabBarIcon name="newspaper-o" color={color} />,
         }}
       />
     </Tabs>
