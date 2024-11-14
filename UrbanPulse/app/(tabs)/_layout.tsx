@@ -2,10 +2,9 @@
 import React from 'react';
 import { Image, Pressable } from 'react-native';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
-import { Tabs } from 'expo-router';
+import { Tabs, Link } from 'expo-router';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
-import { useClientOnlyValue } from '@/components/useClientOnlyValue';
 
 function TabBarIcon(props: {
   name: React.ComponentProps<typeof FontAwesome>['name'];
@@ -20,15 +19,26 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
-        // Mantener el header mostrado
+        tabBarActiveTintColor: '#FFD700', // Color amarillo oscuro para el ícono activo
         headerShown: true,
-        // Configuraciones generales del header
         headerStyle: {
-          backgroundColor: '#333333', // Fondo gris oscuro
+          backgroundColor: '#333333',
         },
         headerTitleAlign: 'left',
-        headerTintColor: '#fff', // Color del texto en el header
+        headerTintColor: '#fff',
+        headerTitle: () => (
+          <Image
+            source={require('../../assets/images/urbanpulse-high-resolution-logo-transparent.png')}
+            style={{ width: 170, height: 50, resizeMode: 'contain' }}
+          />
+        ),
+        headerRight: () => (
+          <Link href="/profile" asChild>
+            <Pressable style={{ marginRight: 15 }}>
+              <FontAwesome name="user-circle" size={30} color="#fff" />
+            </Pressable>
+          </Link>
+        ),
       }}
     >
       <Tabs.Screen
@@ -36,26 +46,9 @@ export default function TabLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color }) => <TabBarIcon name="home" color={color} />,
-          // Personalizar el header de la pantalla 'index'
-          headerTitle: (props) => (
-            <Image
-              source={require('../../assets/images/urbanpulse-high-resolution-logo-transparent.png')}
-              style={{ width: 150, height: 30, resizeMode: 'contain' }}
-            />
-          ),
-          headerRight: () => (
-            <Pressable
-              onPress={() => {
-                // Aquí puedes manejar la acción al presionar el icono de perfil
-                console.log('Perfil presionado');
-              }}
-              style={{ marginRight: 15 }}
-            >
-              <FontAwesome name="user-circle" size={25} color="#fff" />
-            </Pressable>
-          ),
           headerStyle: {
             backgroundColor: '#333333', // Fondo gris oscuro
+            height: 120, // Altura específica para el header del Home
           },
         }}
       />
@@ -71,6 +64,10 @@ export default function TabLayout() {
         options={{
           title: 'Stats',
           tabBarIcon: ({ color }) => <TabBarIcon name="line-chart" color={color} />,
+          headerStyle: {
+            backgroundColor: '#333333', // Fondo gris oscuro
+            height: 120, // Altura específica para el header del Home
+          },
         }}
       />
       <Tabs.Screen
@@ -78,6 +75,10 @@ export default function TabLayout() {
         options={{
           title: 'Novedades',
           tabBarIcon: ({ color }) => <TabBarIcon name="newspaper-o" color={color} />,
+          headerStyle: {
+            backgroundColor: '#333333', // Fondo gris oscuro
+            height: 120, // Altura específica para el header del Home
+          },
         }}
       />
     </Tabs>

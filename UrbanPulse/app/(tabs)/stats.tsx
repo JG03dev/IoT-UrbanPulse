@@ -1,31 +1,221 @@
-import { StyleSheet } from 'react-native';
+// app/(tabs)/stats.tsx
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, FlatList, Dimensions, ScrollView, TextInput } from 'react-native';
+import { BarChart, LineChart } from 'react-native-chart-kit';
+import { FontAwesome } from '@expo/vector-icons';
+import { Calendar } from 'react-native-calendars';
 
-import EditScreenInfo from '@/components/EditScreenInfo';
-import { Text, View } from '@/components/Themed';
+const screenWidth = Dimensions.get('window').width;
 
-export default function TabTwoScreen() {
+export default function StatsScreen() {
+  const [showMonthlyDensity, setShowMonthlyDensity] = useState(false);
+  const [showDailyDensity, setShowDailyDensity] = useState(false);
+  const [selectedDay, setSelectedDay] = useState('2024-10-01'); // Día seleccionado
+  const [selectedMonth, setSelectedMonth] = useState('ENE'); // Mes seleccionado
+  const [search, setSearch] = useState('');
+
+  const toggleMonthlyDensity = () => setShowMonthlyDensity(!showMonthlyDensity);
+  const toggleDailyDensity = () => setShowDailyDensity(!showDailyDensity);
+
+  const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+
+  const monthlyData = {
+    labels: ["LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM"],
+    datasets: [{ data: [300, 500, 200, 400, 600, 350, 450] }],
+  };
+
+  const chartConfig = {
+    backgroundColor: "#ffffff",
+    backgroundGradientFrom: "#ffffff",
+    backgroundGradientTo: "#ffffff",
+    decimalPlaces: 0,
+    color: (opacity = 1) => `rgba(0, 0, 0, ${opacity})`,
+    barPercentage: 0.5,
+    fillShadowGradient: "#007AFF",
+    fillShadowGradientOpacity: 1,
+    propsForVerticalLabels: { translateY: 10 },
+  };
+
+  const dailyData = {
+    labels: Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, '0')}`),
+    datasets: [{ data: Array.from({ length: 24 }, () => Math.floor(Math.random() * 100)) }],
+  };
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Tab Two</Text>
-      <View style={styles.separator} lightColor="#eee" darkColor="rgba(255,255,255,0.1)" />
-      <EditScreenInfo path="app/(tabs)/two.tsx" />
-    </View>
+    <ScrollView style={styles.container}>
+      {/* Título principal */}
+      <Text style={styles.title}>Nuestros datos</Text>
+
+      {/* Buscador y título de calle */}
+      <TextInput
+        style={styles.searchInput}
+        placeholder="Buscar una calle..."
+        placeholderTextColor="#555" 
+        value={search}
+        onChangeText={setSearch}
+      />
+      <Text style={styles.streetTitle}>AP-7 (KM 230)</Text>
+
+      {/* Selección de mes para Densidad Media por Mes */}
+      <TouchableOpacity style={styles.card} onPress={toggleMonthlyDensity}>
+        <Text style={styles.cardTitle}>Densidad media de tráfico por mes</Text>
+        <FontAwesome name={showMonthlyDensity ? "chevron-up" : "chevron-down"} size={20} />
+      </TouchableOpacity>
+      {showMonthlyDensity && (
+        <View style={styles.chartContainer}>
+          <FlatList
+            data={months}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                style={[
+                  styles.monthItem,
+                  item === selectedMonth && styles.selectedMonthItem,
+                ]}
+                onPress={() => setSelectedMonth(item)}
+              >
+                <Text style={[
+                  styles.monthText,
+                  item === selectedMonth && styles.selectedMonthText,
+                ]}>
+                  {item}
+                </Text>
+              </TouchableOpacity>
+            )}
+            keyExtractor={(item) => item}
+            contentContainerStyle={styles.monthList}
+          />
+          <BarChart
+            data={monthlyData}
+            width={screenWidth * 0.9}
+            height={220}
+            yAxisLabel=""
+            yAxisSuffix=""
+            chartConfig={chartConfig}
+            verticalLabelRotation={30}
+            style={styles.chart}
+          />
+        </View>
+      )}
+
+      {/* Densidad por Horas/Día */}
+      <TouchableOpacity style={styles.card} onPress={toggleDailyDensity}>
+        <Text style={styles.cardTitle}>Densidad del tráfico por horas/día</Text>
+        <FontAwesome name={showDailyDensity ? "chevron-up" : "chevron-down"} size={20} />
+      </TouchableOpacity>
+      {showDailyDensity && (
+        <View>
+          <Calendar
+            onDayPress={(day: { dateString: string }) => setSelectedDay(day.dateString)}
+            markedDates={{
+              [selectedDay]: { selected: true, selectedColor: '#007AFF' },
+            }}
+            theme={{
+              selectedDayBackgroundColor: '#007AFF',
+              selectedDayTextColor: '#ffffff',
+              todayTextColor: '#00adf5',
+              arrowColor: 'black',
+              monthTextColor: 'black',
+            }}
+            style={styles.calendar}
+          />
+          
+          <Text style={styles.selectedDayText}>Densidad para {selectedDay}</Text>
+          <LineChart
+            data={dailyData}
+            width={screenWidth * 0.9}
+            height={220}
+            yAxisLabel=""
+            yAxisSuffix=" uds"
+            chartConfig={chartConfig}
+            style={styles.chart}
+          />
+        </View>
+      )}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: '#F5F5F5',
   },
   title: {
-    fontSize: 20,
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 20,
+  },
+  searchInput: {
+    height: 40,
+    borderColor: '#ccc',
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    marginBottom: 25,
+    backgroundColor: '#fff',
+  },
+  streetTitle: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  card: {
+    backgroundColor: '#E0F7FA',
+    padding: 15,
+    borderRadius: 8,
+    marginBottom: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
+  },
+  chartContainer: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  chart: {
+    marginVertical: 8,
+    borderRadius: 16,
+  },
+  monthList: {
+    paddingVertical: 10,
+  },
+  monthItem: {
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    borderRadius: 5,
+    backgroundColor: '#E0E0E0',
+    marginHorizontal: 5,
+  },
+  selectedMonthItem: {
+    backgroundColor: '#FFD700',
+  },
+  monthText: {
+    fontSize: 16,
+    color: '#333',
+  },
+  selectedMonthText: {
+    color: '#fff',
     fontWeight: 'bold',
   },
-  separator: {
-    marginVertical: 30,
-    height: 1,
-    width: '80%',
+  calendar: {
+    marginBottom: 10,
+    borderRadius: 8,
+    elevation: 2,
+  },
+  selectedDayText: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    textAlign: 'center',
+    marginVertical: 10,
   },
 });

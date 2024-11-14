@@ -4,9 +4,8 @@ import { View, Text, Image, FlatList, StyleSheet } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 
 export default function HomeScreen() {
-  // Datos temporales
   const user = { name: 'Andrea', city: 'Sant Cugat' };
-  const trafficStatus = 'PARADO'; // Datos provisionales: FLUIDO, DENSO, PARADO
+  const trafficStatus = 'PARADO'; //PARADO / DENSO / FLUIDO
   const trafficBannerImages = {
     FLUIDO: require('../../assets/images/fondo-fluido.png'),
     DENSO: require('../../assets/images/trafico-denso.png'),
@@ -18,7 +17,6 @@ export default function HomeScreen() {
     { id: '3', location: 'C/ Costa i Llobera', time: 'Aprox. 9:22 - Hoy', status: 'obras' },
   ];
 
-  // Función para obtener el icono adecuado para cada estado de tráfico
   const getStatusIcon = (status) => {
     switch (status) {
       case 'fluido':
@@ -38,17 +36,16 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Saludo usuario */}
-      <Text style={styles.greeting}>Good morning, {user.name.toUpperCase()}</Text>
+      <Text style={styles.greeting}>Buenos días, {user.name.toUpperCase()}</Text>
       <Text style={styles.cityInfo}>Hoy el tráfico en {user.city} es...</Text>
 
-      {/* Banner de Estado del Tráfico */}
       <View style={styles.bannerContainer}>
         <Image source={trafficBannerImages[trafficStatus]} style={styles.bannerImage} />
-        <Text style={styles.bannerText}>{trafficStatus}</Text>
+        <View style={styles.centeredTextContainer}>
+          <Text style={styles.bannerText}>{trafficStatus}</Text>
+        </View>
       </View>
 
-      {/* Novedades Cerca de Ti */}
       <Text style={styles.sectionTitle}>Novedades cerca de ti</Text>
       <FlatList
         data={newsData}
@@ -71,14 +68,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: 20,
-    paddingTop: 20, // Reducimos el padding top ya que el header se encarga del espacio superior
+    paddingTop: 20,
     backgroundColor: '#F5F5F5',
   },
   greeting: {
-    fontSize: 20,
+    fontSize: 23,
     fontWeight: 'bold',
     color: '#333',
-    marginTop: 10, // Añadimos margen superior para separar del header
+    marginTop: 5,
+    marginBottom: 5,
   },
   cityInfo: {
     fontSize: 14,
@@ -88,17 +86,22 @@ const styles = StyleSheet.create({
   bannerContainer: {
     position: 'relative',
     marginBottom: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   bannerImage: {
     width: '100%',
     height: 150,
     borderRadius: 8,
   },
-  bannerText: {
+  centeredTextContainer: {
     position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: [{ translateX: -50 }, { translateY: -50 }],
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
+    height: '100%',
+  },
+  bannerText: {
     fontSize: 24,
     fontWeight: 'bold',
     color: 'yellow',
@@ -106,6 +109,12 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: -1, height: 1 },
     textShadowRadius: 10,
     textTransform: 'uppercase',
+    borderWidth: 2,
+    borderColor: 'black',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 5,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
   },
   sectionTitle: {
     fontSize: 18,
@@ -121,7 +130,6 @@ const styles = StyleSheet.create({
     padding: 15,
     borderRadius: 8,
     marginBottom: 10,
-    // Estilos de sombra
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.2,
