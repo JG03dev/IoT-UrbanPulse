@@ -33,7 +33,24 @@ export default function StatsScreen() {
     barPercentage: 0.5,
     fillShadowGradient: "#007AFF",
     fillShadowGradientOpacity: 1,
-    propsForVerticalLabels: { translateY: 10 },
+    propsForBackgroundLines: {
+      strokeWidth: 1,
+      stroke: "#e3e3e3",
+      paddingRight: 20,
+      marginRight: 20,
+    },
+    propsForVerticalLabels: {
+      translateY: -5,
+    },
+  };
+
+  const dailyChartConfig = {
+    ...chartConfig,
+    propsForVerticalLabels: {
+      translateY: -5,
+      rotation: 45,
+      fontSize: 10,
+    },
   };
 
   const dailyData = {
@@ -50,7 +67,7 @@ export default function StatsScreen() {
       <TextInput
         style={styles.searchInput}
         placeholder="Buscar una calle..."
-        placeholderTextColor="#555" 
+        placeholderTextColor="#555"
         value={search}
         onChangeText={setSearch}
       />
@@ -86,16 +103,18 @@ export default function StatsScreen() {
             keyExtractor={(item) => item}
             contentContainerStyle={styles.monthList}
           />
-          <BarChart
-            data={monthlyData}
-            width={screenWidth * 0.9}
-            height={220}
-            yAxisLabel=""
-            yAxisSuffix=""
-            chartConfig={chartConfig}
-            verticalLabelRotation={30}
-            style={styles.chart}
-          />
+          <View style={styles.innerChartContainer}>
+            <BarChart
+              data={monthlyData}
+              width={screenWidth * 0.85}
+              height={220}
+              yAxisLabel=""
+              yAxisSuffix=""
+              chartConfig={chartConfig}
+              verticalLabelRotation={30}
+              style={styles.chart}
+            />
+          </View>
         </View>
       )}
 
@@ -109,7 +128,7 @@ export default function StatsScreen() {
           <Calendar
             onDayPress={(day: { dateString: string }) => setSelectedDay(day.dateString)}
             markedDates={{
-              [selectedDay]: { selected: true, selectedColor: '#007AFF' },
+              [selectedDay]: { selected: true, selectedColor: '#FFD700' },
             }}
             theme={{
               selectedDayBackgroundColor: '#007AFF',
@@ -122,15 +141,17 @@ export default function StatsScreen() {
           />
           
           <Text style={styles.selectedDayText}>Densidad para {selectedDay}</Text>
-          <LineChart
-            data={dailyData}
-            width={screenWidth * 0.9}
-            height={220}
-            yAxisLabel=""
-            yAxisSuffix=" uds"
-            chartConfig={chartConfig}
-            style={styles.chart}
-          />
+          <View style={styles.innerChartContainer}>
+            <LineChart
+              data={dailyData}
+              width={screenWidth * 0.85}
+              height={220}
+              yAxisLabel=""
+              yAxisSuffix=""
+              chartConfig={dailyChartConfig}
+              style={styles.chart}
+            />
+          </View>
         </View>
       )}
     </ScrollView>
@@ -182,9 +203,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
   },
+  innerChartContainer: {
+    backgroundColor: 'white',
+    padding: 15,
+    borderRadius: 16,
+    marginTop: 10,
+    marginHorizontal: 5,
+    paddingLeft: -15,
+    marginLeft: -4,
+    paddingRight: 15,
+  },
   chart: {
     marginVertical: 8,
-    borderRadius: 16,
   },
   monthList: {
     paddingVertical: 10,
