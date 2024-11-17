@@ -7,7 +7,7 @@
 #include <BLEServer.h>
 #include <BLE2902.h>
 
-#define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
+#define SERVICE_UUID "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 
 BLECharacteristic *pControlCharacteristic;
 #define CONTROL_CHARACTERISTIC_UUID "ad947654-3f6f-498b-9867-ddcef99fa386"
@@ -45,7 +45,7 @@ void captureAndSendImage() {
   }
 
   // Send image data in chunks
-  int chunkSize = 20; // BLE packet size limit
+  int chunkSize = 16; // BLE packet size limit
   int length = fb->len;
   uint8_t *imageData = fb->buf;
 
