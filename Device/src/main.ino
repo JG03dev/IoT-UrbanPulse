@@ -7,7 +7,6 @@
 #include "camera_pins.h"
 
 //BLE Includes
-
 #include <BLEDevice.h>
 #include <BLEUtils.h>
 #include <BLEServer.h>
@@ -15,198 +14,261 @@
 
 //Globals
 #define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
-#define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8" // For testing puposes
+#define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 #define WRITE_CHARACTERISTIC_UUID "d0bec44c-1e1b-4b8e-943f-7e6d47d75b17"
 #define NOTIFY_CHARACTERISTIC_UUID "f2e0a1d2-9876-4d43-b217-45c48bf982c3"
+#define ACK_CHARACTERISTIC_UUID "a7c31ce4-c69b-4744-8e7c-98f0c4b159b2"  // New ACK characteristic
 
 BLEServer* pServer = nullptr;
 BLECharacteristic* pCharacteristic = nullptr;
 BLECharacteristic* pWriteCharacteristic = nullptr;
 BLECharacteristic* pNotifyCharacteristic = nullptr;
+BLECharacteristic* pAckCharacteristic = nullptr;  // New ACK characteristic
 
-const size_t DATA_SIZE = 16;
+const size_t DATA_SIZE = 128;  // Increased for better throughput
+const unsigned long PACKET_TIMEOUT = 1000;  // 1 second timeout for packet ACK
 
-bool sendSize = false; // Flag to interact with main loop for image size notification
-bool sendImage = false; // Flag to interact with main loop for image streaming
-String PASSWORD = "1234";  // The password to trigger notifications
+bool deviceConnected = false;
+bool sendSize = false;
+bool sendImage = false;
+bool waitingForAck = false;
+unsigned long lastPacketTime = 0;
+size_t currentPacketIndex = 0;
+String PASSWORD = "1234";
 
 //Classes
 class MainControl {
 public:
-  camera_fb_t *imageData;
-  int n_packets;
-  std::vector<int> indices;
-  MainControl(){
-    this->imageData = nullptr;
-    this->n_packets = 0;
-  }
-  ~MainControl(){
-    this->ReturnFrameBuffer();
-  }
-
-  void ReturnFrameBuffer(){
-    if(this->imageData){
-      Serial.println("Deleting image");
-      esp_camera_fb_return(this->imageData);
-      this->imageData = nullptr;
+    camera_fb_t *imageData;
+    int n_packets;
+    std::vector<int> indices;
+    bool isStreaming;
+    
+    MainControl() {
+        this->imageData = nullptr;
+        this->n_packets = 0;
+        this->isStreaming = false;
     }
-    n_packets = 0;
-    indices.clear();
-  }
-
-  void RefreshImage(){
-    this->ReturnFrameBuffer(); //Return old Image
-    Serial.println("Capturing Image");
-    this->imageData = esp_camera_fb_get();
-    this->n_packets = (this->imageData->len + DATA_SIZE - 1) / DATA_SIZE;
-    Serial.println("Got "+ String(this->n_packets) + " image packets");
-    for (int i = 0; i <= n_packets; ++i){//TODO: Optimize this logic
-      indices.push_back(i);
+    
+    ~MainControl() {
+        this->ReturnFrameBuffer();
     }
-    this->printIndices();
-    //esp_camera_fb_return(this->imageData);
-  }
 
-  void printIndices(){
-    Serial.print("Returning the following slices: ");
-    for (size_t i = 0; i < indices.size(); i++){
-      Serial.print(String(indices[i]) + " ");
-    }
-    Serial.println("");
-  }
-
-  void execute(String s){
-    /*
-    Command format:
-    new: to make a new image and automatically get notified for all the slices
-    get[n1-n2-n3...] to get specified indices of an image
-    */
-    if (s == "new") { // Get another image and send all the packets
-      this->RefreshImage();
-      sendSize = true;
-      //sendImage = true;
-    } else if (s.startsWith("get")){
-
-      if (!this->imageData){
-        Serial.println("Error: Got GET command with no previous image.");
-        return;
-      }
-      indices.clear();
-
-      Serial.println("Got the GET Command");
-      String s_numbers = s.substring(3); //erase get
-      String number = "";
-
-      for (int i = 0; i < s_numbers.length(); i++){
-        char c = s_numbers[i];
-        if (c == '-'){
-          if (number.length() > 0){
-            indices.push_back(number.toInt());
-            number = "";
-          }
-        } else {
-          number += c;
+    void ReturnFrameBuffer() {
+        if(this->imageData) {
+            Serial.println("Deleting image");
+            esp_camera_fb_return(this->imageData);
+            this->imageData = nullptr;
         }
-      }
-
-      if (number.length() > 0){
-        indices.push_back(number.toInt());
-      }
-      this->printIndices();
-      // Call the notify
-      //sendImage = true;
-    } else {
-      Serial.println("Wrong command.");
+        n_packets = 0;
+        indices.clear();
+        isStreaming = false;
     }
-  }
 
+    bool RefreshImage() {
+        this->ReturnFrameBuffer();
+        Serial.println("Capturing Image");
+        this->imageData = esp_camera_fb_get();
+        
+        if (!this->imageData) {
+            Serial.println("Camera capture failed");
+            return false;
+        }
+        
+        this->n_packets = (this->imageData->len + DATA_SIZE - 1) / DATA_SIZE;
+        Serial.println("Got " + String(this->n_packets) + " image packets");
+        
+        indices.clear();
+        for (int i = 0; i < n_packets; ++i) {
+            indices.push_back(i);
+        }
+        this->printIndices();
+        return true;
+    }
 
+    void printIndices() {
+        Serial.print("Returning the following slices: ");
+        for (size_t i = 0; i < indices.size(); i++) {
+            Serial.print(String(indices[i]) + " ");
+        }
+        Serial.println("");
+    }
 
+    void execute(String s) {
+        if (s == "new") {
+            if (RefreshImage()) {
+                sendSize = true;
+                sendImage = true;
+                currentPacketIndex = 0;
+                isStreaming = true;
+            }
+        } else if (s.startsWith("get")) {
+            if (!this->imageData) {
+                Serial.println("Error: Got GET command with no previous image.");
+                return;
+            }
+            
+            indices.clear();
+            Serial.println("Got the GET Command");
+            String s_numbers = s.substring(3);
+            String number = "";
+
+            for (int i = 0; i < s_numbers.length(); i++) {
+                char c = s_numbers[i];
+                if (c == '-') {
+                    if (number.length() > 0) {
+                        indices.push_back(number.toInt());
+                        number = "";
+                    }
+                } else {
+                    number += c;
+                }
+            }
+
+            if (number.length() > 0) {
+                indices.push_back(number.toInt());
+            }
+            
+            this->printIndices();
+            sendImage = true;
+            currentPacketIndex = 0;
+            isStreaming = true;
+        }
+    }
+
+    bool sendNextPacket() {
+        if (!isStreaming || !imageData || currentPacketIndex >= indices.size()) {
+            return false;
+        }
+
+        int packetIndex = indices[currentPacketIndex];
+        if (packetIndex >= n_packets) {
+            Serial.println("Error: Index #" + String(packetIndex) + " out of range");
+            return false;
+        }
+
+        size_t offset = packetIndex * DATA_SIZE;
+        size_t remainingSize = imageData->len - offset;
+        size_t sliceSize = remainingSize < DATA_SIZE ? remainingSize : DATA_SIZE;
+
+        std::vector<uint8_t> payload;
+        payload.reserve(sliceSize + 4);
+
+        //payload.push_back(packetIndex);
+        payload.push_back((packetIndex >> 24) & 0xFF);
+        payload.push_back((packetIndex >> 16) & 0xFF);
+        payload.push_back((packetIndex >> 8) & 0xFF);
+        payload.push_back(packetIndex & 0xFF);
+        for (size_t j = 0; j < sliceSize; j++) {
+            payload.push_back(imageData->buf[offset + j]);
+        }
+
+        if (pNotifyCharacteristic && deviceConnected) {
+            pNotifyCharacteristic->setValue(payload.data(), payload.size());
+            pNotifyCharacteristic->notify();
+            Serial.println("Sent index #" + String(packetIndex) + " with " + String(sliceSize) + " bytes");
+            return true;
+        }
+        return false;
+    }
 };
 
 MainControl mc;
 
 class MyServerCallbacks : public BLEServerCallbacks {
     void onConnect(BLEServer* pServer) {
-      Serial.println("Client connected");
+        deviceConnected = true;
+        Serial.println("Client connected");
     }
 
     void onDisconnect(BLEServer* pServer) {
-      Serial.println("Client disconnected, restarting advertising");
-      // Restart advertising so it can be found again
-      BLEDevice::startAdvertising();
+        deviceConnected = false;
+        Serial.println("Client disconnected, restarting advertising");
+        mc.ReturnFrameBuffer();
+        BLEDevice::startAdvertising();
     }
 };
 
 class WriteCallback : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic* pCharacteristic) override {
-    std::string rxValue = pCharacteristic->getValue();
-    if (rxValue.length() > 0) {
-      Serial.print("Received Value: ");
-      String input = rxValue.c_str();
-      Serial.println(input);
-      int colonIndex = input.indexOf(':');
-      if (colonIndex == -1){
-        Serial.println("Error: wrong input format");
-        return;
-      }
+    void onWrite(BLECharacteristic* pCharacteristic) override {
+        std::string rxValue = pCharacteristic->getValue();
+        if (rxValue.length() > 0) {
+            Serial.print("Received Value: ");
+            String input = rxValue.c_str();
+            Serial.println(input);
+            
+            int colonIndex = input.indexOf(':');
+            if (colonIndex == -1) {
+                Serial.println("Error: wrong input format");
+                return;
+            }
 
-      String inputPassword = input.substring(0, colonIndex);
-      String command = input.substring(colonIndex + 1);
+            String inputPassword = input.substring(0, colonIndex);
+            String command = input.substring(colonIndex + 1);
 
-      // Parse comand
-      if (inputPassword == PASSWORD) {
-        Serial.println("Password correct! Sending command.");
-        mc.execute(command);
-      } else {
-        Serial.println("Incorrect password.");
-      }
+            if (inputPassword == PASSWORD) {
+                Serial.println("Password correct! Sending command.");
+                mc.execute(command);
+            } else {
+                Serial.println("Incorrect password.");
+            }
+        }
     }
-  }
 };
 
+class AckCallback : public BLECharacteristicCallbacks {
+    void onWrite(BLECharacteristic* pCharacteristic) override {
+        if (waitingForAck) {
+            waitingForAck = false;
+            currentPacketIndex++;
+            lastPacketTime = millis();
+        }
+    }
+};
 
+void setupBLE() {
+    Serial.println("Starting BLE work!");
 
-//Functions
-void setupBLE(){
+    BLEDevice::init("ESP32-CAM");
+    pServer = BLEDevice::createServer();
+    pServer->setCallbacks(new MyServerCallbacks());
 
-  Serial.println("Starting BLE work!");
+    BLEService *pService = pServer->createService(SERVICE_UUID);
+    
+    pCharacteristic = pService->createCharacteristic(
+        CHARACTERISTIC_UUID,
+        BLECharacteristic::PROPERTY_READ
+    );
+    pCharacteristic->setValue("ESP32-CAM BLE Server");
 
-  BLEDevice::init("MyESP32");
-  pServer = BLEDevice::createServer();
-  pServer->setCallbacks(new MyServerCallbacks());
-
-  BLEService *pService = pServer->createService(SERVICE_UUID);
-  pCharacteristic = pService->createCharacteristic(
-                      CHARACTERISTIC_UUID,
-                      BLECharacteristic::PROPERTY_READ
-                    );
-
-  pCharacteristic->setValue("Hello World says Jan");
-
-  pWriteCharacteristic = pService->createCharacteristic(
-      WRITE_CHARACTERISTIC_UUID,
-      BLECharacteristic::PROPERTY_WRITE
-  );
-
-  pWriteCharacteristic->setCallbacks(new WriteCallback());
+    pWriteCharacteristic = pService->createCharacteristic(
+        WRITE_CHARACTERISTIC_UUID,
+        BLECharacteristic::PROPERTY_WRITE
+    );
+    pWriteCharacteristic->setCallbacks(new WriteCallback());
 
     pNotifyCharacteristic = pService->createCharacteristic(
-      NOTIFY_CHARACTERISTIC_UUID,
-      BLECharacteristic::PROPERTY_NOTIFY
-  );
+        NOTIFY_CHARACTERISTIC_UUID,
+        BLECharacteristic::PROPERTY_NOTIFY
+    );
+    pNotifyCharacteristic->addDescriptor(new BLE2902());
 
-  pNotifyCharacteristic->addDescriptor(new BLE2902());
+    pAckCharacteristic = pService->createCharacteristic(
+        ACK_CHARACTERISTIC_UUID,
+        BLECharacteristic::PROPERTY_WRITE
+    );
+    pAckCharacteristic->setCallbacks(new AckCallback());
 
-  pService->start();
+    pService->start();
 
-  BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
-  pAdvertising->addServiceUUID(SERVICE_UUID);
-  pAdvertising->setScanResponse(true);
-  pAdvertising->setMinPreferred(0x06);
-  pAdvertising->setMinPreferred(0x12);
-  BLEDevice::startAdvertising();
-  Serial.println("Characteristic defined! Now you can read it in your phone!");
+    BLEAdvertising *pAdvertising = BLEDevice::getAdvertising();
+    pAdvertising->addServiceUUID(SERVICE_UUID);
+    pAdvertising->setScanResponse(true);
+    pAdvertising->setMinPreferred(0x06);
+    pAdvertising->setMinPreferred(0x12);
+    BLEDevice::startAdvertising();
+    
+    Serial.println("BLE server ready!");
 }
 
 void initCamera(){
@@ -241,6 +303,22 @@ void initCamera(){
     config.jpeg_quality = 12;
     config.fb_count = 1;
   }
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.frame_size = FRAMESIZE_VGA;  // Lower resolution for testing
+  config.jpeg_quality = 12;  // Higher quality (0-63, lower is better)
+  config.fb_count = 1;
+
+  sensor_t *s = esp_camera_sensor_get();
+  if (s) {
+      s->set_brightness(s, 0);     // -2 to 2
+      s->set_contrast(s, 0);       // -2 to 2
+      s->set_saturation(s, 0);     // -2 to 2
+      s->set_whitebal(s, 1);       // 0 = disable , 1 = enable
+      s->set_awb_gain(s, 1);       // 0 = disable , 1 = enable
+      s->set_wb_mode(s, 0);        // 0 to 4 - if awb_gain enabled (0 - Auto, 1 - Sunny, 2 - Cloudy, 3 - Office, 4 - Home)
+      s->set_raw_gma(s, 1);        // 0 = disable , 1 = enable
+      s->set_lenc(s, 1);           // 0 = disable , 1 = enable
+  }
 
   // camera init
   esp_err_t err = esp_camera_init(&config);
@@ -252,53 +330,45 @@ void initCamera(){
 }
 
 
-//Main Functions
 void setup() {
-  Serial.begin(115200);
-  initCamera();
-  setupBLE();
-
+    Serial.begin(115200);
+    initCamera();
+    setupBLE();
 }
+
 void loop() {
-  if (sendSize){
-    Serial.println("Notifying client");
-    String message = "I'm gonna send you #" + String(mc.n_packets) + " packets";
-
-    pNotifyCharacteristic->setValue(String(mc.n_packets).c_str());
-    pNotifyCharacteristic->notify();
-
-    Serial.println("Sent: " + message);
-
-    sendSize = false;
-  }
-  if (sendImage)
-  {
-    uint8_t* fb = mc.imageData->buf;
-    for (size_t i = 0; i < mc.indices.size(); i++){
-      if (mc.indices[i] >= mc.n_packets){
-        Serial.println("Error: Index #" + String(mc.indices[i]) + " out of range, skipping...");
-        continue;
-      }
-      size_t offset = mc.indices[i] * DATA_SIZE;
-      
-      size_t remainingSize = mc.imageData->len - offset;
-      size_t sliceSize = remainingSize < DATA_SIZE ? remainingSize : DATA_SIZE;
-
-      std::vector<uint8_t> payload;
-      payload.reserve(sliceSize + 1); // +1 for the index
-
-      // Add the index as the first byte
-      payload.push_back(mc.indices[i]);
-      for (size_t j = 0; j < sliceSize; j++) {
-          payload.push_back(fb[offset + j]);
-      }
-
-      pNotifyCharacteristic->setValue(payload.data(), payload.size());
-      pNotifyCharacteristic->notify();
-      Serial.println("Sent index #" + String(mc.indices[i]) + " with " + String(sliceSize) + " bytes of data.");
-      sendImage = false;
+    if (!deviceConnected) {
+        delay(100);
+        return;
     }
-  }
 
-  delay(20);
+    if (sendSize) {
+        Serial.println("Sending packet count notification");
+        String message = String(mc.n_packets);
+        pNotifyCharacteristic->setValue(message.c_str());
+        pNotifyCharacteristic->notify();
+        Serial.println("Sent packet count: " + message);
+        sendSize = false;
+    }
+
+    if (sendImage && !waitingForAck) {
+        if (currentPacketIndex >= mc.indices.size()) {
+            sendImage = false;
+            mc.isStreaming = false;
+            Serial.println("Image transfer complete");
+        } else {
+            if (mc.sendNextPacket()) {
+                waitingForAck = true;
+                lastPacketTime = millis();
+            }
+        }
+    }
+
+    // Check for ACK timeout
+    if (waitingForAck && (millis() - lastPacketTime > PACKET_TIMEOUT)) {
+        Serial.println("Packet timeout, resending...");
+        waitingForAck = false;
+    }
+
+    delay(20);
 }
