@@ -93,15 +93,24 @@ class ESP32CameraClient:
             data = {
                 'timestamp': timestamp,
                 'device_id': self.device_name,
-                'size': len(image_data)
+                'size': str(len(image_data))  # Convert to string to ensure it's form-data compatible
             }
             
             print("Sending image to cloud server...")
+            
+            # Make sure the URL ends with /upload
+            upload_url = self.server_url.rstrip('/') + '/upload'
+            
+            # Send the request
             response = requests.post(
-                self.server_url,
+                upload_url,
                 files=files,
-                data=data
+                data=data,
+                timeout=30  # Add a timeout
             )
+            
+            # Check response
+            response.raise_for_status()  # Raise an exception for bad status codes
             
             if response.status_code == 200:
                 result = response.json()
@@ -112,10 +121,12 @@ class ESP32CameraClient:
                 print(f"Error: {response.text}")
                 return None
                 
+        except requests.exceptions.RequestException as e:
+            print(f"Network error: {e}")
+            return None
         except Exception as e:
             print(f"Error sending to cloud: {e}")
             return None
-
 
     async def notification_handler(self, characteristic, data):
         """Handle incoming notifications from ESP32"""

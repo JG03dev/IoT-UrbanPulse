@@ -1,12 +1,12 @@
-# app/main.py
 import os
-from flask import Flask, request
+from datetime import datetime
+from flask import Flask, request, jsonify
+from flask_cors import CORS
 from google.cloud import storage
-from werkzeug.utils import secure_filename
 import uuid
-import datetime
 
 app = Flask(__name__)
+CORS(app)  # Enable CORS for all routes
 
 # Configure Google Cloud Storage
 BUCKET_NAME = os.getenv('BUCKET_NAME')
@@ -24,43 +24,59 @@ def health_check():
     """Health check endpoint"""
     return {'status': 'healthy'}, 200
 
-@app.route('/upload', methods=['POST'])
+@app.route('/upload', methods=['POST', 'OPTIONS'])
 def upload_image():
+    # Handle preflight requests
+    if request.method == 'OPTIONS':
+        return '', 204
+        
+    # Check if image file is present in request
     if 'image' not in request.files:
-        return {'error': 'No image file in request'}, 400
+        app.logger.error("No image file in request")
+        return jsonify({'error': 'No image file in request'}), 400
     
     file = request.files['image']
     if file.filename == '':
-        return {'error': 'No selected file'}, 400
+        return jsonify({'error': 'No selected file'}), 400
     
     if not allowed_file(file.filename):
-        return {'error': 'File type not allowed'}, 400
+        return jsonify({'error': 'File type not allowed'}), 400
     
     try:
-        # Create a unique filename
+        # Get metadata from form data
+        timestamp = request.form.get('timestamp', datetime.now().strftime("%Y%m%d_%H%M%S"))
+        device_id = request.form.get('device_id', 'unknown_device')
+        
+        # Create filename with device ID and timestamp
         original_extension = file.filename.rsplit('.', 1)[1].lower()
-        new_filename = f"{uuid.uuid4()}.{original_extension}"
+        new_filename = f"{device_id}_{timestamp}.{original_extension}"
         
         # Upload to Google Cloud Storage
         blob = bucket.blob(new_filename)
         blob.upload_from_file(file)
         
-        # Generate a signed URL instead of making the blob public
-        url = blob.generate_signed_url(
-            version="v4",
-            expiration=datetime.timedelta(minutes=15),
-            method="GET",
-        )
+        # Add metadata to the blob
+        blob.metadata = {
+            'timestamp': timestamp,
+            'device_id': device_id,
+            'original_filename': file.filename,
+            'size': request.form.get('size', '0')
+        }
+        blob.patch()  # Update the metadata
         
-        return {
+        # Generate a public URL if the bucket is public
+        public_url = f"https://storage.googleapis.com/{BUCKET_NAME}/{new_filename}"
+        
+        return jsonify({
             'message': 'File uploaded successfully',
             'filename': new_filename,
-            'url': url,  # This is a temporary signed URL
-            'public_url': f"https://storage.googleapis.com/{BUCKET_NAME}/{new_filename}"  # This will work if bucket is public
-        }, 200
+            'url': public_url,
+            'metadata': blob.metadata
+        }), 200
         
     except Exception as e:
-        return {'error': str(e)}, 500
+        app.logger.error(f"Upload error: {str(e)}")
+        return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 8080)))
