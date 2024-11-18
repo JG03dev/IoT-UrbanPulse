@@ -1,35 +1,193 @@
 import asyncio
-from bleak import BleakClient
+from bleak import BleakClient, BleakScanner
+import struct
+from PIL import Image, ImageEnhance
+import io
+import numpy as np
+import time
+import cv2
 
-DEVICE_ADDRESS = "08:A6:F7:12:44:82"  # Replace with your ESP32's MAC address
+# UUIDs from the ESP32 code
+SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 WRITE_CHARACTERISTIC_UUID = "d0bec44c-1e1b-4b8e-943f-7e6d47d75b17"
 NOTIFY_CHARACTERISTIC_UUID = "f2e0a1d2-9876-4d43-b217-45c48bf982c3"
-PASS="1234"
+ACK_CHARACTERISTIC_UUID = "a7c31ce4-c69b-4744-8e7c-98f0c4b159b2"
 
-# Callback to handle notifications
-def notification_handler(sender, data):
-    print(f"Notification from {sender}: {data.decode('utf-8')}")
+class ESP32CameraClient:
+    def __init__(self, device_name="ESP32-CAM"):
+        self.device_name = device_name
+        self.client = None
+        self.image_data = bytearray()
+        self.expected_packets = 0
+        self.received_packets = {}
+        self.image_complete = asyncio.Event()
+        self.current_packet_size = 0
+        self.password = "1234"
+        self.progress_interval = 1.0
+
+    async def connect(self):
+        """Scan for and connect to the ESP32"""
+        print(f"Scanning for {self.device_name}...")
+        
+        device = None
+        devices = await BleakScanner.discover()
+        for d in devices:
+            if d.name and self.device_name in d.name:
+                device = d
+                break
+
+        if not device:
+            raise RuntimeError(f"Could not find {self.device_name}")
+
+        print(f"Found {self.device_name}, connecting...")
+        self.client = BleakClient(device)
+        await self.client.connect()
+        print("Connected!")
+
+        # Setup notification handler
+        await self.client.start_notify(
+            NOTIFY_CHARACTERISTIC_UUID, 
+            self.notification_handler
+        )
+
+    async def disconnect(self):
+        """Disconnect from the ESP32"""
+        if self.client and self.client.is_connected:
+            await self.client.disconnect()
+            print("Disconnected!")
+
+    async def send_command(self, command):
+        """Send a command to the ESP32"""
+        full_command = f"{self.password}:{command}"
+        await self.client.write_gatt_char(
+            WRITE_CHARACTERISTIC_UUID, 
+            full_command.encode()
+        )
+
+    async def send_ack(self):
+        """Send acknowledgment for received packet"""
+        await self.client.write_gatt_char(
+            ACK_CHARACTERISTIC_UUID,
+            b'\x01'
+        )
+
+    async def notification_handler(self, characteristic, data):
+        """Handle incoming notifications from ESP32"""
+        if len(data) == 0:
+            return
+
+        if self.expected_packets == 0:
+            # This is the initial packet count notification
+            self.expected_packets = int(data.decode())
+            print(f"Expecting {self.expected_packets} packets")
+            self.transfer_start_time = time.time()
+            self.last_progress_time = self.transfer_start_time
+            return
+
+        # First byte is the packet index
+        packet_index = struct.unpack('>I', data[0:4])[0]
+        packet_data = data[4:]
+
+        print(f"Packet {packet_index}: Size={len(packet_data)} bytes, "
+              f"First bytes: {' '.join([f'{b:02x}' for b in packet_data[:4]])}")
+        
+        # Store the packet
+        self.received_packets[packet_index] = packet_data
+        
+        # Send acknowledgment
+        await self.send_ack()
+
+        # Check if we have all packets
+        current_time = time.time()
+        if current_time - self.last_progress_time >= self.progress_interval:
+            progress = (len(self.received_packets) / self.expected_packets) * 100
+            elapsed_time = current_time - self.transfer_start_time
+            transfer_rate = len(self.received_packets) / elapsed_time if elapsed_time > 0 else 0
+            print(f"Progress: {progress:.1f}% ({len(self.received_packets)}/{self.expected_packets} packets) "
+                  f"Rate: {transfer_rate:.1f} packets/sec")
+            self.last_progress_time = current_time
+
+        # Check if we have all packets
+        if len(self.received_packets) == self.expected_packets:
+            # Combine all packets in order
+            self.image_data = bytearray()
+            for i in range(self.expected_packets):
+                if i in self.received_packets:
+                    self.image_data.extend(self.received_packets[i])
+                else:
+                    print(f"Warning: Missing packet {i}")
+             # Validate JPEG structure
+            if self.validate_jpeg_data(self.image_data):
+                print("JPEG structure validation passed")
+            else:
+                print("JPEG structure validation failed!")
+                # Save corrupted data for analysis
+                with open('corrupted_image.bin', 'wb') as f:
+                    f.write(self.image_data)
+                print("Saved corrupted data to corrupted_image.bin")
+                        
+            elapsed_time = time.time() - self.transfer_start_time
+            print(f"\nImage transfer complete! Time: {elapsed_time:.1f} seconds")
+            print(f"Average transfer rate: {self.expected_packets / elapsed_time:.1f} packets/sec")
+            self.image_complete.set()
+    
+    def get_missing_packets(self):
+        """Return list of missing packet indices"""
+        missing = []
+        for i in range(self.expected_packets):
+            if i not in self.received_packets:
+                missing.append(i)
+        return missing
+    
+    async def request_missing_packets(self):
+        """Request any missing packets"""
+        missing = self.get_missing_packets()
+        if missing:
+            print(f"Requesting {len(missing)} missing packets...")
+            # Convert missing packet list to command format (e.g., "get1-2-3")
+            command = "get" + "-".join(str(x) for x in missing)
+            await self.send_command(command)
+
+    def validate_jpeg_data(self, data):
+        """Validate JPEG data structure"""
+        # Check JPEG header (SOI marker)
+        if data[0:2] != b'\xFF\xD8':
+            print("Error: Invalid JPEG header")
+            return False
+        
+        # Check JPEG footer (EOI marker)
+        if data[-2:] != b'\xFF\xD9':
+            print("Error: Invalid JPEG footer")
+            return False
+            
+        return True
+
+    def save_image(self, filename="captured_image.jpg"):
+        """Save image with color correction options"""
+        if not self.image_data:
+            raise RuntimeError("No image data available")
+        
+        # Save original image
+        with open(filename, 'wb') as f:
+            f.write(self.image_data)
 
 async def main():
-    async with BleakClient(DEVICE_ADDRESS) as client:
-        if await client.is_connected():
-            print("Connected to ESP32")
-
-            # Write the password to start notifications
-            command = PASS+"new"
-            await client.write_gatt_char(WRITE_CHARACTERISTIC_UUID, command.encode('utf-8'))
-            print(f"Sent password: {command}")
-
-            # Start listening for notifications
-            await client.start_notify(NOTIFY_CHARACTERISTIC_UUID, notification_handler)
-            print("Started listening for notifications. Press Ctrl+C to stop.")
+    client = ESP32CameraClient()
+    try:
+        await client.connect()
+        print("Requesting new image...")
+        await client.send_command("new")
+        
+        try:
+            await asyncio.wait_for(client.image_complete.wait(), timeout=120.0)
+            client.save_image("test_image.jpg")
+        except asyncio.TimeoutError:
+            print("Timeout waiting for image data")
             
-            # Keep the client running to receive notifications
-            try:
-                await asyncio.sleep(60)  # Listen for 60 seconds
-            except KeyboardInterrupt:
-                print("Stopped listening for notifications.")
-            finally:
-                await client.stop_notify(NOTIFY_CHARACTERISTIC_UUID)
+    except Exception as e:
+        print(f"Error: {e}")
+    finally:
+        await client.disconnect()
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
