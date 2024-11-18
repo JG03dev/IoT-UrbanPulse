@@ -3,6 +3,9 @@
 # dependencies
 node_modules/
 
+# build files
+*.lock
+
 # Expo
 .expo/
 dist/
