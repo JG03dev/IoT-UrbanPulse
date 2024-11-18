@@ -6,6 +6,11 @@ import io
 import numpy as np
 import time
 import cv2
+import json
+import requests
+from datetime import datetime
+import os
+from dotenv import load_dotenv
 
 # UUIDs from the ESP32 code
 SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
@@ -14,8 +19,9 @@ NOTIFY_CHARACTERISTIC_UUID = "f2e0a1d2-9876-4d43-b217-45c48bf982c3"
 ACK_CHARACTERISTIC_UUID = "a7c31ce4-c69b-4744-8e7c-98f0c4b159b2"
 
 class ESP32CameraClient:
-    def __init__(self, device_name="ESP32-CAM"):
+    def __init__(self, device_name="ESP32-CAM", server_url="https://your-cloud-domain.com/upload"):
         self.device_name = device_name
+        self.server_url = server_url
         self.client = None
         self.image_data = bytearray()
         self.expected_packets = 0
@@ -71,6 +77,46 @@ class ESP32CameraClient:
             b'\x01'
         )
 
+    async def send_to_cloud(self, image_data):
+        """Send the image to cloud server"""
+        try:
+            # Create a timestamp for the filename
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            filename = f"esp32_capture_{timestamp}.jpg"
+            
+            # Prepare the files and data for upload
+            files = {
+                'image': (filename, image_data, 'image/jpeg')
+            }
+            
+            # Additional metadata
+            data = {
+                'timestamp': timestamp,
+                'device_id': self.device_name,
+                'size': len(image_data)
+            }
+            
+            print("Sending image to cloud server...")
+            response = requests.post(
+                self.server_url,
+                files=files,
+                data=data
+            )
+            
+            if response.status_code == 200:
+                result = response.json()
+                print(f"Upload successful! Image URL: {result.get('url', 'N/A')}")
+                return result
+            else:
+                print(f"Upload failed with status code: {response.status_code}")
+                print(f"Error: {response.text}")
+                return None
+                
+        except Exception as e:
+            print(f"Error sending to cloud: {e}")
+            return None
+
+
     async def notification_handler(self, characteristic, data):
         """Handle incoming notifications from ESP32"""
         if len(data) == 0:
@@ -119,6 +165,9 @@ class ESP32CameraClient:
              # Validate JPEG structure
             if self.validate_jpeg_data(self.image_data):
                 print("JPEG structure validation passed")
+                cloud_result = await self.send_to_cloud(self.image_data)
+                if cloud_result:
+                    print("Image successfully processed and stored in cloud")
             else:
                 print("JPEG structure validation failed!")
                 # Save corrupted data for analysis
@@ -172,7 +221,10 @@ class ESP32CameraClient:
             f.write(self.image_data)
 
 async def main():
-    client = ESP32CameraClient()
+    load_dotenv()
+    server_url = os.getenv('CLOUD_SERVER_URL', 'https://your-cloud-domain.com/upload')
+
+    client = ESP32CameraClient(server_url=server_url)
     try:
         await client.connect()
         print("Requesting new image...")
