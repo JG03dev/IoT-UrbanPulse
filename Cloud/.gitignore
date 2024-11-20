@@ -2,5 +2,11 @@
 credentials.json
 *.jpg
 deploy.sh
+
+# Python service
 venv/
 __pycache__/
+# Backend urban pulse
+node_modules/
+package-lock.json
+key.json
