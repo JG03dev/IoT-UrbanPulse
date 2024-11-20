@@ -4,6 +4,8 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 from google.cloud import storage
 import uuid
+from connector import connect_with_connector
+from sqlalchemy.sql import text
 
 app = Flask(__name__)
 CORS(app)  
@@ -12,6 +14,23 @@ CORS(app)
 BUCKET_NAME = os.getenv('BUCKET_NAME')
 storage_client = storage.Client()
 bucket = storage_client.bucket(BUCKET_NAME)
+
+
+def execute_query(query, response=True, param_values={}):
+    pool = connect_with_connector()
+    try:
+        with pool.connect() as conn:
+            if isinstance(query, str):
+                result = conn.execute(text(query), param_values)
+            else:
+                result = conn.execute(query, param_values)
+
+            conn.commit()
+            if response: # If we expect a response
+                return result.mappings().all()
+
+    finally:
+        pool.dispose()
 
 def allowed_file(filename):
     """Check if the file extension is allowed"""
@@ -22,7 +41,13 @@ def allowed_file(filename):
 @app.route('/', methods=['GET'])
 def health_check():
     """Health check endpoint"""
-    return {'status': 'healthy'}, 200
+    query = "SELECT * FROM users WHERE id = :uid"
+    rows = execute_query(query, response=True, param_values={'uid': 1})
+    ids = [dict(row.items()) for row in rows]
+    if ids:
+        return {'status': 'healthy'}, 200
+    else:
+        return {'status': 'unhealthy'}, 200
 
 @app.route('/upload', methods=['POST', 'OPTIONS'])
 def upload_image():
