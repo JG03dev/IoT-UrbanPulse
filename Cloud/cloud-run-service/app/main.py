@@ -6,7 +6,7 @@ from google.cloud import storage
 import uuid
 
 app = Flask(__name__)
-CORS(app)  # Enable CORS for all routes
+CORS(app)  
 
 # Configure Google Cloud Storage
 BUCKET_NAME = os.getenv('BUCKET_NAME')
@@ -43,19 +43,15 @@ def upload_image():
         return jsonify({'error': 'File type not allowed'}), 400
     
     try:
-        # Get metadata from form data
         timestamp = request.form.get('timestamp', datetime.now().strftime("%Y%m%d_%H%M%S"))
         device_id = request.form.get('device_id', 'unknown_device')
         
-        # Create filename with device ID and timestamp
         original_extension = file.filename.rsplit('.', 1)[1].lower()
         new_filename = f"{device_id}_{timestamp}.{original_extension}"
         
-        # Upload to Google Cloud Storage
         blob = bucket.blob(new_filename)
         blob.upload_from_file(file)
         
-        # Add metadata to the blob
         blob.metadata = {
             'timestamp': timestamp,
             'device_id': device_id,
@@ -64,7 +60,6 @@ def upload_image():
         }
         blob.patch()  # Update the metadata
         
-        # Generate a public URL if the bucket is public
         public_url = f"https://storage.googleapis.com/{BUCKET_NAME}/{new_filename}"
         
         return jsonify({
