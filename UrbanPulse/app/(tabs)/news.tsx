@@ -1,18 +1,21 @@
 // app/(tabs)/news.tsx
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, FlatList, StyleSheet } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 
 export default function NewsScreen() {
   // Datos provisionales de las novedades
-  const newsData = [
-    { id: '1', location: 'Rotonda Pere I', time: '9:55 - Hoy', status: 'denso' },
-    { id: '2', location: 'AP-7 (Km 230)', time: '9:49 - Hoy', status: 'accidente' },
-    { id: '3', location: 'C/ Costa i Llobera', time: '9:22 - Hoy', status: 'obras' },
-    { id: '4', location: 'Rotonda Pere I', time: '9:55 - Hoy', status: 'fluido' },
-    { id: '5', location: 'AP-7 (Km 200)', time: '9:49 - Hoy', status: 'accidente' },
-    { id: '6', location: 'C/ Costa i Llobera', time: '9:22 - Hoy', status: 'obras' },
-  ];
+  const [newsData, setNewsData] = useState([]);
+
+  useEffect(() => {
+    fetch('https://traffic-api-759489771569.europe-southwest1.run.app/traffic/news')
+      .then(response => response.json())
+      .then(data => {
+        console.log("Fetched Data:", data); // Log the returned data
+        setNewsData(data); // Set the state with the fetched data
+      })
+  }, []);
+
 
   // Función para obtener el icono adecuado para cada estado de tráfico
   const getStatusIcon = (status) => {

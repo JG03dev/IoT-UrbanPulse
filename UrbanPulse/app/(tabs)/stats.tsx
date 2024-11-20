@@ -1,5 +1,5 @@
 // app/(tabs)/stats.tsx
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, FlatList, Dimensions, ScrollView, TextInput } from 'react-native';
 import { BarChart, LineChart } from 'react-native-chart-kit';
 import { FontAwesome } from '@expo/vector-icons';
@@ -11,18 +11,28 @@ export default function StatsScreen() {
   const [showMonthlyDensity, setShowMonthlyDensity] = useState(false);
   const [showDailyDensity, setShowDailyDensity] = useState(false);
   const [selectedDay, setSelectedDay] = useState('2024-10-01'); // Día seleccionado
-  const [selectedMonth, setSelectedMonth] = useState('ENE'); // Mes seleccionado
+  const [selectedMonth, setSelectedMonth] = useState(10); // Mes seleccionado
   const [search, setSearch] = useState('');
 
   const toggleMonthlyDensity = () => setShowMonthlyDensity(!showMonthlyDensity);
   const toggleDailyDensity = () => setShowDailyDensity(!showDailyDensity);
 
-  const months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+  const months = [1,2,3,4,5,6,7,8,9,10,11,12];
 
   const monthlyData = {
     labels: ["LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM"],
     datasets: [{ data: [300, 500, 200, 400, 600, 350, 450] }],
   };
+  
+
+  useEffect(() => {
+    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/stats/monthly?month=${selectedMonth}`)
+      .then(response => response.json())
+      .then(data => {
+        console.log("Fetched Data:", data); // Log the returned data
+        setMonthlyData(data); // Set the state with the fetched data
+      })
+  }, [selectedMonth]);
 
   const chartConfig = {
     backgroundColor: "#ffffff",
@@ -53,10 +63,18 @@ export default function StatsScreen() {
     },
   };
 
-  const dailyData = {
-    labels: Array.from({ length: 24 }, (_, i) => `${i.toString().padStart(2, '0')}`),
-    datasets: [{ data: Array.from({ length: 24 }, () => Math.floor(Math.random() * 100)) }],
-  };
+  const [dailyData, setDailyData] = useState(null);
+
+  useEffect(() => {
+    console.log("Selected day:", selectedDay); // Log the returned data
+    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/stats/daily?day=${selectedDay}`)
+      .then(response => response.json())
+      .then(data => {
+        console.log("Fetched Data:", data); // Log the returned data
+        setDailyData(data); // Set the state with the fetched data
+      });
+  }, [selectedDay]);
+  
 
   return (
     <ScrollView style={styles.container}>

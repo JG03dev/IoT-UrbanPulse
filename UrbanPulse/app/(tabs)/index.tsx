@@ -1,21 +1,34 @@
 // app/(tabs)/index.tsx
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, Image, FlatList, StyleSheet } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
 
 export default function HomeScreen() {
   const user = { name: 'Andrea', city: 'Sant Cugat' };
-  const trafficStatus = 'PARADO'; //PARADO / DENSO / FLUIDO
+  const [trafficStatus, setTrafficStatus] = useState('');//PARADO / DENSO / FLUIDO
+
+  useEffect(() => {
+    fetch('https://traffic-api-759489771569.europe-southwest1.run.app/traffic/status')
+      .then(response => response.json())
+      .then(data => setTrafficStatus(data.status));
+  }, []);
+
   const trafficBannerImages = {
     FLUIDO: require('../../assets/images/fondo-fluido.png'),
     DENSO: require('../../assets/images/trafico-denso.png'),
     PARADO: require('../../assets/images/trafico-parado.png'),
   };
-  const newsData = [
-    { id: '1', location: 'Rotonda Pere I', time: 'Aprox. 9:55 - Hoy', status: 'denso' },
-    { id: '2', location: 'AP-7 (Km 230)', time: 'Aprox. 9:49 - Hoy', status: 'accidente' },
-    { id: '3', location: 'C/ Costa i Llobera', time: 'Aprox. 9:22 - Hoy', status: 'obras' },
-  ];
+
+  const [newsData, setNewsData] = useState([]);
+
+  useEffect(() => {
+    fetch('https://traffic-api-759489771569.europe-southwest1.run.app/traffic/news')
+      .then(response => response.json())
+      .then(data => {
+        console.log("Fetched Data:", data); // Log the returned data
+        setNewsData(data); // Set the state with the fetched data
+      })
+  }, []);
 
   const getStatusIcon = (status) => {
     switch (status) {
