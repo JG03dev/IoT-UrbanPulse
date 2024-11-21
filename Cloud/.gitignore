@@ -1,13 +1,19 @@
+# Sensible Data
 *.env
 credentials.json
-*.jpg
+key.json
 deploy.sh
+run_locally.sh
+
+# Data
+*.jpg
+*.pt
+*.onnx
 
 # Python service
 venv/
 __pycache__/
+
 # Backend urban pulse
 node_modules/
 package-lock.json
-key.json
-run_locally.sh

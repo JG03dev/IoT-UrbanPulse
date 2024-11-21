@@ -6,6 +6,9 @@ from google.cloud import storage
 import uuid
 from connector import connect_with_connector
 from sqlalchemy.sql import text
+from inference import detect_vehicles
+import cv2
+import numpy as np
 
 app = Flask(__name__)
 CORS(app)  
@@ -68,6 +71,22 @@ def upload_image():
         return jsonify({'error': 'File type not allowed'}), 400
     
     try:
+        # Read image for vehicle detection
+        file_bytes = file.read()
+        nparr = np.frombuffer(file_bytes, np.uint8)
+        image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+        if image is None:
+            return jsonify({'error': 'Failed to decode image'}), 400
+
+        file_data = file_bytes
+        
+        # Detect vehicles
+        results = detect_vehicles(image)
+        
+        # Reset file pointer for upload
+        file.seek(0)
+        
         timestamp = request.form.get('timestamp', datetime.now().strftime("%Y%m%d_%H%M%S"))
         device_id = request.form.get('device_id', 'unknown_device')
         
@@ -81,9 +100,11 @@ def upload_image():
             'timestamp': timestamp,
             'device_id': device_id,
             'original_filename': file.filename,
-            'size': request.form.get('size', '0')
+            'size': str(len(file_data)),
+            'vehicle_count': results['vehicle_count'],
+            'congestion_level': results['congestion_level']
         }
-        blob.patch()  # Update the metadata
+        blob.patch()
         
         public_url = f"https://storage.googleapis.com/{BUCKET_NAME}/{new_filename}"
         
@@ -91,12 +112,14 @@ def upload_image():
             'message': 'File uploaded successfully',
             'filename': new_filename,
             'url': public_url,
-            'metadata': blob.metadata
+            'metadata': blob.metadata,
+            'vehicle_detection': results
         }), 200
         
     except Exception as e:
         app.logger.error(f"Upload error: {str(e)}")
         return jsonify({'error': str(e)}), 500
+
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 8080)))
