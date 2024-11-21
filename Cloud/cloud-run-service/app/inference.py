@@ -34,6 +34,76 @@ class VehicleDetector:
         img = img.astype(np.float32) / 255.0
         
         return img, (original_height, original_width)
+    
+    def detect_accidents(self, detections, image_size):
+        if len(detections) < 2:
+            return False, []
+
+        potential_accidents = []
+        
+        # Convert normalized coordinates to pixel coordinates
+        for i, det1 in enumerate(detections):
+            box1 = np.array(det1['bbox'])
+            for j, det2 in enumerate(detections[i+1:], i+1):
+                box2 = np.array(det2['bbox'])
+                
+                # Calculate IoU between vehicles
+                iou = self._calculate_iou(box1, box2)
+                
+                # Check for unusual proximity/overlap
+                if iou > 0.2:  # Vehicles are unusually close
+                    # Calculate additional accident indicators
+                    relative_angle = self._calculate_relative_angle(box1, box2)
+                    speed_indicator = self._estimate_motion_blur(box1, box2)
+                    
+                    # Combine multiple factors for accident probability
+                    accident_probability = (iou * 0.4 + 
+                                         relative_angle * 0.3 + 
+                                         speed_indicator * 0.3)
+                    
+                    if accident_probability > 0.6:
+                        potential_accidents.append({
+                            'vehicles': [i, j],
+                            'probability': float(accident_probability),
+                            'location': {
+                                'x': float((box1[0] + box2[0]) / 2),
+                                'y': float((box1[1] + box2[1]) / 2)
+                            }
+                        })
+        
+        return len(potential_accidents) > 0, potential_accidents
+
+    def _calculate_iou(self, box1, box2):
+        # Calculate intersection over union
+        x1 = max(box1[0], box2[0])
+        y1 = max(box1[1], box2[1])
+        x2 = min(box1[2], box2[2])
+        y2 = min(box1[3], box2[3])
+        
+        intersection = max(0, x2 - x1) * max(0, y2 - y1)
+        area1 = (box1[2] - box1[0]) * (box1[3] - box1[1])
+        area2 = (box2[2] - box2[0]) * (box2[3] - box2[1])
+        
+        return intersection / (area1 + area2 - intersection + 1e-6)
+
+    def _calculate_relative_angle(self, box1, box2):
+        # Estimate vehicle orientations based on bounding box aspects
+        aspect1 = (box1[2] - box1[0]) / (box1[3] - box1[1])
+        aspect2 = (box2[2] - box2[0]) / (box2[3] - box2[1])
+        
+        # Normalize to [0,1] where 1 indicates high angle difference
+        angle_diff = abs(np.arctan(aspect1) - np.arctan(aspect2)) / np.pi
+        return angle_diff
+
+    def _estimate_motion_blur(self, box1, box2):
+        # Estimate potential motion blur from box characteristics
+        # Higher values indicate more potential for rapid motion
+        box1_size = (box1[2] - box1[0]) * (box1[3] - box1[1])
+        box2_size = (box2[2] - box2[0]) * (box2[3] - box2[1])
+        
+        # Normalize to [0,1]
+        size_diff = abs(box1_size - box2_size) / max(box1_size, box2_size)
+        return size_diff
 
     def postprocess_output(self, output, original_size):
         """Process model output to get vehicle detections"""
@@ -91,10 +161,14 @@ class VehicleDetector:
         
         # Calculate density
         count, congestion = self.calculate_density(detections, original_size)
+
+        accident_detected, accident_details = self.detect_accidents(detections, original_size)
         
         return {
             'vehicle_count': count,
             'congestion_level': congestion,
+            'accident_detected': accident_detected,
+            'accident_details': accident_details,
             'detections': detections
         }
 
@@ -108,6 +182,8 @@ def detect_vehicles(image):
     return {
         'vehicle_count': int(results['vehicle_count']),
         'congestion_level': results['congestion_level'],
+        'accident_detected': int(results['accident_detected']),
+        'accident_details': results['accident_details'],
         'detections': [
             {
                 'bbox': [float(x) for x in d['bbox']],
