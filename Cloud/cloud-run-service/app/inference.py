@@ -35,6 +35,28 @@ class VehicleDetector:
         
         return img, (original_height, original_width)
     
+    def detect_stopped_traffic(self, detections):
+        if len(detections) < 3:
+            return False
+            
+        # Check for linear alignment of vehicles
+        positions = np.array([[(d['bbox'][0] + d['bbox'][2])/2, 
+                             (d['bbox'][1] + d['bbox'][3])/2] for d in detections])
+        
+        if len(positions) >= 3:
+            # Calculate distances between consecutive vehicles
+            distances = np.linalg.norm(positions[1:] - positions[:-1], axis=1)
+            
+            # Check for regular spacing (indicating stopped traffic)
+            distance_std = np.std(distances)
+            mean_distance = np.mean(distances)
+            
+            # If vehicles are regularly spaced and close together
+            if distance_std < 0.1 and mean_distance < 0.2:
+                return True
+                
+        return False
+    
     def detect_accidents(self, detections, image_size):
         if len(detections) < 2:
             return False, []
@@ -129,7 +151,7 @@ class VehicleDetector:
     def calculate_density(self, detections, image_size):
         """Calculate traffic density based on vehicle detections"""
         if not detections:
-            return 0, 'Baja'
+            return 0, 'FLUIDO'
             
         # Count vehicles
         vehicle_count = len(detections)
@@ -141,12 +163,9 @@ class VehicleDetector:
         density_ratio = vehicle_coverage / image_area
         
         # Classify density
-        if vehicle_count > 10 or density_ratio > 0.15:
-            congestion = 'Alta'
-        else:
-            congestion = 'Baja'
+        is_stopped = self.detect_stopped_traffic(detections)
             
-        return vehicle_count, congestion
+        return vehicle_count
 
     def detect_vehicles(self, image):
         """Main function to detect vehicles and estimate density"""
@@ -160,13 +179,12 @@ class VehicleDetector:
         detections = self.postprocess_output(outputs, original_size)
         
         # Calculate density
-        count, congestion = self.calculate_density(detections, original_size)
+        count = self.calculate_density(detections, original_size)
 
         accident_detected, accident_details = self.detect_accidents(detections, original_size)
         
         return {
             'vehicle_count': count,
-            'congestion_level': congestion,
             'accident_detected': accident_detected,
             'accident_details': accident_details,
             'detections': detections
@@ -181,7 +199,6 @@ def detect_vehicles(image):
     # Convert numpy types to native Python types for JSON serialization
     return {
         'vehicle_count': int(results['vehicle_count']),
-        'congestion_level': results['congestion_level'],
         'accident_detected': int(results['accident_detected']),
         'accident_details': results['accident_details'],
         'detections': [

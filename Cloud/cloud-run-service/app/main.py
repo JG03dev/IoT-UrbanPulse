@@ -18,6 +18,12 @@ BUCKET_NAME = os.getenv('BUCKET_NAME')
 storage_client = storage.Client()
 bucket = storage_client.bucket(BUCKET_NAME)
 
+# New map structure: street_id: [vehicle_threshold_for_dense, vehicle_threshold_for_stopped]
+STREET_THRESHOLDS = {
+    1: [10, 20],  # Example thresholds
+    3: [15, 25],
+    # Add more streets as needed
+}
 
 def execute_query(query, response=True, param_values={}):
     pool = connect_with_connector()
@@ -34,6 +40,151 @@ def execute_query(query, response=True, param_values={}):
 
     finally:
         pool.dispose()
+
+def get_street_info(street_id):
+    """Get street information including current density status and city"""
+    query = """
+    SELECT s.id, s.name, s.density, s.city_id, ts.city
+    FROM streets s
+    JOIN traffic_status ts ON s.city_id = ts.id
+    WHERE s.id = :street_id
+    """
+    result = execute_query(query, param_values={'street_id': street_id})
+    return result[0] if result else None
+
+def calculate_density_status(vehicle_count, street_id):
+    """Calculate density status based on thresholds"""
+    thresholds = STREET_THRESHOLDS.get(street_id, [10, 20])  # Default thresholds if not specified
+    
+    if vehicle_count >= thresholds[1]:
+        return 2  # Stopped
+    elif vehicle_count >= thresholds[0]:
+        return 1  # Dense
+    else:
+        return 0  # Fluid
+    
+def update_street_density(street_id, new_status, vehicle_count, timestamp):
+    """Update street density and create traffic news if status changed"""
+    # Get current street status
+    street_info = get_street_info(street_id)
+    if not street_info:
+        return
+    
+    current_status = street_info['density']
+    
+    # Update street density
+    update_street = """
+    UPDATE streets 
+    SET density = :vehicle_count
+    WHERE id = :street_id
+    """
+    execute_query(update_street, response=False, 
+                 param_values={'vehicle_count': vehicle_count, 'street_id': street_id})
+    
+    # If status changed, create traffic news
+    if current_status != new_status:
+        print("Status changed, uploading news")
+        # Clean old news first
+        clean_old_news = """
+        DELETE FROM traffic_news 
+        WHERE time < NOW() - INTERVAL '24 hours'
+        """
+        execute_query(clean_old_news, response=False)
+        
+        # Try to update existing news for this street
+        update_news = """
+        UPDATE traffic_news 
+        SET status = :status,
+            time = :timestamp
+        WHERE street_id = :street_id
+        RETURNING id
+        """
+        result = execute_query(
+            update_news,
+            param_values={
+                'street_id': street_id,
+                'status': new_status,
+                'timestamp': datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
+            }
+        )
+
+        # If no existing news was updated (result is empty), insert new one
+        if not result:
+            insert_news = """
+            INSERT INTO traffic_news (street_id, status, time)
+            VALUES (:street_id, :status, :timestamp)
+            """
+            execute_query(
+                insert_news,
+                response=False,
+                param_values={
+                    'street_id': street_id,
+                    'status': new_status,
+                    'timestamp': datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
+                }
+            )
+
+def update_city_status(city_id):
+    """Update city status based on majority of street statuses"""
+    query = """
+    WITH street_counts AS (
+        SELECT 
+            density,
+            COUNT(*) as count
+        FROM streets
+        WHERE city_id = :city_id
+        GROUP BY density
+        ORDER BY count DESC
+        LIMIT 1
+    )
+    SELECT density, count
+    FROM street_counts
+    """
+    result = execute_query(query, param_values={'city_id': city_id})
+    
+    if result:
+        majority_status = result[0]['density']
+        
+        update_query = """
+        UPDATE traffic_status
+        SET status = :status,
+            updated_at = NOW()
+        WHERE id = :city_id
+        """
+        execute_query(update_query, response=False,
+                     param_values={'status': majority_status, 'city_id': city_id})
+        
+def update_traffic_data(street_id, timestamp, detection_results):
+    """Update traffic status and statistics with new street-based approach"""
+    street_info = get_street_info(street_id)
+    if not street_info:
+        return
+    
+    vehicle_count = detection_results['vehicle_count']
+    new_status = calculate_density_status(vehicle_count, street_id)
+    
+    # Update street and create news if needed
+    update_street_density(street_id, new_status, vehicle_count, timestamp)
+    
+    # Update city status
+    update_city_status(street_info['city_id'])
+    
+    # Add traffic statistics
+    stats_insert = """
+    INSERT INTO traffic_statistics (day, hour, density, traffic_status_id)
+    VALUES (:day, :hour, :density, :traffic_status_id)
+    """
+    dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
+    execute_query(
+        stats_insert,
+        response=False,
+        param_values={
+            'day': dt.date(),
+            'hour': dt.hour,
+            'density': vehicle_count,
+            'traffic_status_id': street_info['city_id']
+        }
+    )
 
 def allowed_file(filename):
     """Check if the file extension is allowed"""
@@ -80,29 +231,33 @@ def upload_image():
             return jsonify({'error': 'Failed to decode image'}), 400
 
         file_data = file_bytes
-        
+
+        timestamp = request.form.get('timestamp', datetime.now().strftime("%Y%m%d_%H%M%S"))
+        street_id = int(request.form.get('device_id'))  # Now expecting street_id instead of device_id
+
+        thresholds = STREET_THRESHOLDS.get(street_id, [10, 20])
+
         # Detect vehicles
         results = detect_vehicles(image)
         
         # Reset file pointer for upload
         file.seek(0)
         
-        timestamp = request.form.get('timestamp', datetime.now().strftime("%Y%m%d_%H%M%S"))
-        device_id = request.form.get('device_id', 'unknown_device')
+
+        update_traffic_data(street_id, timestamp, results)
         
         original_extension = file.filename.rsplit('.', 1)[1].lower()
-        new_filename = f"{device_id}_{timestamp}.{original_extension}"
+        new_filename = f"{street_id}_{timestamp}.{original_extension}"
         
         blob = bucket.blob(new_filename)
         blob.upload_from_file(file)
         
         blob.metadata = {
             'timestamp': timestamp,
-            'device_id': device_id,
+            'device_id': street_id,
             'original_filename': file.filename,
             'size': str(len(file_data)),
-            'vehicle_count': results['vehicle_count'],
-            'congestion_level': results['congestion_level']
+            'vehicle_count': results['vehicle_count']
         }
         blob.patch()
         

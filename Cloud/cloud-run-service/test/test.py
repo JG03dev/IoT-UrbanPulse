@@ -7,7 +7,7 @@ def test_upload():
     url = 'http://localhost:8080/upload'
     
     # Test the health check endpoint first
-    health_response = requests.get('http://localhost:8080/')
+    health_response = requests.get('http://localhost:8080')
     print(f"Health check response: {health_response.json()}")
     
     # Create a small test image if you don't have one
@@ -23,8 +23,8 @@ def test_upload():
     
     # Upload the image
     with open(test_image_path, 'rb') as f:
-        files = {'image': ('test_image.jpg', f, 'image/jpeg')}
-        response = requests.post(url, files=files)
+        files = {'image': ('accident_image.jpg', f, 'image/jpeg')}
+        response = requests.post(url, data={'device_id': 1}, files=files)
     
     print(f"Status Code: {response.status_code}")
     print(f"Response: {response.json()}")
