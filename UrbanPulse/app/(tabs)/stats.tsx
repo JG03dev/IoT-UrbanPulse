@@ -16,23 +16,38 @@ export default function StatsScreen() {
 
   const toggleMonthlyDensity = () => setShowMonthlyDensity(!showMonthlyDensity);
   const toggleDailyDensity = () => setShowDailyDensity(!showDailyDensity);
+  const backendUrl = process.env.REACT_APP_BACKEND_URL;
+
 
   const months = [1,2,3,4,5,6,7,8,9,10,11,12];
 
-  const monthlyData = {
-    labels: ["LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM"],
-    datasets: [{ data: [300, 500, 200, 400, 600, 350, 450] }],
-  };
-  
+  // const monthlyData = {
+  //   labels: ["LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM"],
+  //   datasets: [{ data: [300, 500, 200, 400, 600, 350, 450] }],
+  // };
 
+  const [monthlyData, setMonthlyData] = useState(null);
+  
   useEffect(() => {
     fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/stats/monthly?month=${selectedMonth}`)
       .then(response => response.json())
       .then(data => {
-        console.log("Fetched Data:", data); // Log the returned data
+        console.log("Fetched monthly Data:", data); // Log the returned data
         setMonthlyData(data); // Set the state with the fetched data
       })
   }, [selectedMonth]);
+
+  const [dailyData, setDailyData] = useState(null);
+
+  useEffect(() => {
+    console.log("Selected day:", selectedDay); // Log the returned data
+    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/stats/daily?day=${selectedDay}`)
+      .then(response => response.json())
+      .then(data => {
+        console.log("Fetched daily data:", data); // Log the returned data
+        setDailyData(data); // Set the state with the fetched data
+      });
+  }, [selectedDay]);
 
   const chartConfig = {
     backgroundColor: "#ffffff",
@@ -62,18 +77,6 @@ export default function StatsScreen() {
       fontSize: 10,
     },
   };
-
-  const [dailyData, setDailyData] = useState(null);
-
-  useEffect(() => {
-    console.log("Selected day:", selectedDay); // Log the returned data
-    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/stats/daily?day=${selectedDay}`)
-      .then(response => response.json())
-      .then(data => {
-        console.log("Fetched Data:", data); // Log the returned data
-        setDailyData(data); // Set the state with the fetched data
-      });
-  }, [selectedDay]);
   
 
   return (

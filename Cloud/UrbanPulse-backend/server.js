@@ -6,12 +6,17 @@ const { Connector } = require('@google-cloud/cloud-sql-connector');
 const app = express();
 app.use(express.json());
 
+const STATUS_MAP = {
+  0: 'FLUIDO',
+  1: 'DENSO',
+  2: 'PARADO'
+};
+
 const setupServer = async () => {
   try {
     console.log('Initializing database connection...');
     const connector = new Connector();
     
-    // Configure connector options based on environment
     const connectorOptions = {
       instanceConnectionName: process.env.DB_HOST,
       authType: process.env.NODE_ENV === 'production' ? 'IAM' : 'PASSWORD'
@@ -21,7 +26,6 @@ const setupServer = async () => {
     const clientOpts = await connector.getOptions(connectorOptions);
 
     console.log('Configuring database pool...');
-
     const pool = new Pool({
       ...clientOpts,
       user: process.env.DB_USER,
@@ -29,11 +33,9 @@ const setupServer = async () => {
       database: process.env.DB_NAME
     });
 
-    // Test database connection
     await pool.query('SELECT NOW()');
     console.log('Database connection successful');
 
-    // Health check endpoint
     app.get('/health', async (req, res) => {
       try {
         await pool.query('SELECT NOW()');
@@ -44,11 +46,29 @@ const setupServer = async () => {
       }
     });
 
-    // Traffic endpoints with error handling
     app.get('/traffic/news', async (req, res) => {
       try {
-        const news = await pool.query('SELECT * FROM traffic_news');
-        res.json(news.rows);
+        const query = `
+          SELECT 
+            tn.id,
+            s.name as street_name,
+            tn.status,
+            tn.time,
+            ts.city
+          FROM traffic_news tn
+          JOIN streets s ON tn.street_id = s.id
+          JOIN traffic_status ts ON s.city_id = ts.id
+          ORDER BY tn.time DESC
+        `;
+        const news = await pool.query(query);
+        
+        // Map numeric status to string representation
+        const mappedNews = news.rows.map(item => ({
+          ...item,
+          status: STATUS_MAP[item.status]
+        }));
+        
+        res.json(mappedNews);
       } catch (error) {
         console.error('Error fetching traffic news:', error);
         res.status(500).json({ error: 'Failed to fetch traffic news' });
@@ -57,8 +77,23 @@ const setupServer = async () => {
 
     app.get('/traffic/status', async (req, res) => {
       try {
-        const status = await pool.query('SELECT status FROM traffic_status WHERE city = $1', ['Sant Cugat']);
-        res.json(status.rows[0]);
+        const query = `
+          SELECT ts.status, ts.city, ts.updated_at
+          FROM traffic_status ts
+          WHERE ts.city = $1
+        `;
+        const status = await pool.query(query, ['Sant Cugat']);
+        
+        if (status.rows.length > 0) {
+          // Map numeric status to string representation
+          const mappedStatus = {
+            ...status.rows[0],
+            status: STATUS_MAP[status.rows[0].status]
+          };
+          res.json(mappedStatus);
+        } else {
+          res.status(404).json({ error: 'City not found' });
+        }
       } catch (error) {
         console.error('Error fetching traffic status:', error);
         res.status(500).json({ error: 'Failed to fetch traffic status' });
@@ -72,49 +107,45 @@ const setupServer = async () => {
           return res.status(400).json({ error: "Invalid month value" });
         }
 
-          const result = await pool.query(
-            `
-            SELECT 
-              TO_CHAR(day, 'DY') AS day_of_week, 
-              ROUND(AVG(density), 2) AS avg_density
-            FROM traffic_statistics
-            WHERE EXTRACT(MONTH FROM day) = $1
-            GROUP BY TO_CHAR(day, 'DY')
-            ORDER BY TO_CHAR(day, 'DY');
-            `,
-            [month]
-          );
+        const result = await pool.query(
+          `
+          SELECT 
+            TO_CHAR(day, 'DY') AS day_of_week, 
+            ROUND(AVG(density), 2) AS avg_density
+          FROM traffic_statistics
+          WHERE EXTRACT(MONTH FROM day) = $1
+          GROUP BY TO_CHAR(day, 'DY')
+          ORDER BY TO_CHAR(day, 'DY');
+          `,
+          [month]
+        );
 
-          // Map SQL results to the expected format
-          const dayMapping = {
-            MON: "LUN",
-            TUE: "MAR",
-            WED: "MIE",
-            THU: "JUE",
-            FRI: "VIE",
-            SAT: "SAB",
-            SUN: "DOM",
-          };
+        const dayMapping = {
+          MON: "LUN",
+          TUE: "MAR",
+          WED: "MIE",
+          THU: "JUE",
+          FRI: "VIE",
+          SAT: "SAB",
+          SUN: "DOM",
+        };
 
-          // Initialize the response structure
-          const labels = ["LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM"];
-          const densityData = { LUN: 0, MAR: 0, MIE: 0, JUE: 0, VIE: 0, SAB: 0, DOM: 0 };
+        const labels = ["LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM"];
+        const densityData = { LUN: 0, MAR: 0, MIE: 0, JUE: 0, VIE: 0, SAB: 0, DOM: 0 };
 
-          // Populate with actual query data
-          result.rows.forEach((row) => {
-            const spanishDay = dayMapping[row.day_of_week.trim().toUpperCase()];
-            if (spanishDay) {
-              densityData[spanishDay] = row.avg_density;
-            }
-          });
+        result.rows.forEach((row) => {
+          const spanishDay = dayMapping[row.day_of_week.trim().toUpperCase()];
+          if (spanishDay) {
+            densityData[spanishDay] = row.avg_density;
+          }
+        });
 
-          // Format as expected response
-          const monthlyData = {
-            labels: labels,
-            datasets: [{ data: labels.map((label) => densityData[label]) }],
-          };
+        const monthlyData = {
+          labels: labels,
+          datasets: [{ data: labels.map((label) => densityData[label]) }],
+        };
 
-          res.json(monthlyData);
+        res.json(monthlyData);
       } catch (error) {
         console.error("Database query error:", error);
         res.status(500).json({ error: "Internal server error" });
@@ -125,32 +156,29 @@ const setupServer = async () => {
       try {
         const { day } = req.query;
 
-        // Validate input
         if (!day) {
           return res.status(400).json({ error: 'Day parameter is required' });
         }
 
-        // Query the database
+        // Modified to include city information
         const stats = await pool.query(`
-          SELECT hour, density 
-          FROM traffic_statistics 
-          WHERE day = $1
-          ORDER BY hour
+          SELECT ts.hour, ts.density 
+          FROM traffic_statistics ts
+          JOIN traffic_status tst ON ts.traffic_status_id = tst.id
+          WHERE ts.day = $1 AND tst.city = 'Sant Cugat'
+          ORDER BY ts.hour
         `, [day]);
 
-        // Initialize the structure with default values (0 density for missing hours)
-        const hours = Array.from({ length: 24 }, (_, i) => i); // [0, 1, 2, ..., 23]
-        const densities = Array(24).fill(0); // Default density for missing hours
+        const hours = Array.from({ length: 24 }, (_, i) => i);
+        const densities = Array(24).fill(0);
 
-        // Populate the densities with data from the query
         stats.rows.forEach(row => {
-          densities[row.hour] = row.density; // Use the hour as the index
+          densities[row.hour] = row.density;
         });
 
-        // Format the result as expected by the frontend
         const dailyData = {
-          labels: hours.map(hour => hour.toString().padStart(2, '0')), // Convert to "00", "01", ...
-          datasets: [{ data: densities }], // Density data in order
+          labels: hours.map(hour => hour.toString().padStart(2, '0')),
+          datasets: [{ data: densities }],
         };
 
         res.json(dailyData);
@@ -158,10 +186,36 @@ const setupServer = async () => {
         console.error('Error fetching daily stats:', error);
         res.status(500).json({ error: 'Failed to fetch daily statistics' });
       }
-
     });
 
-    // Graceful shutdown
+    // New endpoint to get street status
+    app.get('/traffic/streets', async (req, res) => {
+      try {
+        const query = `
+          SELECT 
+            s.id,
+            s.name,
+            s.density,
+            ts.city
+          FROM streets s
+          JOIN traffic_status ts ON s.city_id = ts.id
+          ORDER BY s.name
+        `;
+        const streets = await pool.query(query);
+        
+        // Map numeric density to string representation
+        const mappedStreets = streets.rows.map(street => ({
+          ...street,
+          status: STATUS_MAP[calculateStatus(street.density)]  // You'll need to implement calculateStatus based on your thresholds
+        }));
+        
+        res.json(mappedStreets);
+      } catch (error) {
+        console.error('Error fetching street status:', error);
+        res.status(500).json({ error: 'Failed to fetch street status' });
+      }
+    });
+
     process.on('SIGTERM', () => {
       console.log('SIGTERM signal received: closing HTTP server');
       connector.close();

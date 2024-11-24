@@ -6,9 +6,10 @@ import { FontAwesome } from '@expo/vector-icons';
 export default function HomeScreen() {
   const user = { name: 'Andrea', city: 'Sant Cugat' };
   const [trafficStatus, setTrafficStatus] = useState('');//PARADO / DENSO / FLUIDO
+  const backendUrl = process.env.REACT_APP_BACKEND_URL;
 
   useEffect(() => {
-    fetch('https://traffic-api-759489771569.europe-southwest1.run.app/traffic/status')
+    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/status`)
       .then(response => response.json())
       .then(data => setTrafficStatus(data.status));
   }, []);
@@ -22,7 +23,7 @@ export default function HomeScreen() {
   const [newsData, setNewsData] = useState([]);
 
   useEffect(() => {
-    fetch('https://traffic-api-759489771569.europe-southwest1.run.app/traffic/news')
+    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/news`)
       .then(response => response.json())
       .then(data => {
         console.log("Fetched Data:", data); // Log the returned data

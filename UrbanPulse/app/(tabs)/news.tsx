@@ -6,9 +6,10 @@ import { FontAwesome } from '@expo/vector-icons';
 export default function NewsScreen() {
   // Datos provisionales de las novedades
   const [newsData, setNewsData] = useState([]);
+  const backendUrl = process.env.REACT_APP_BACKEND_URL;
 
   useEffect(() => {
-    fetch('https://traffic-api-759489771569.europe-southwest1.run.app/traffic/news')
+    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/news`)
       .then(response => response.json())
       .then(data => {
         console.log("Fetched Data:", data); // Log the returned data
@@ -20,11 +21,11 @@ export default function NewsScreen() {
   // Función para obtener el icono adecuado para cada estado de tráfico
   const getStatusIcon = (status) => {
     switch (status) {
-      case 'fluido':
+      case 'FLUIDO':
         return <FontAwesome name="car" size={24} color="green" />;
-      case 'denso':
+      case 'DENSO':
         return <FontAwesome name="car" size={24} color="orange" />;
-      case 'parado':
+      case 'PARADO':
         return <FontAwesome name="car" size={24} color="red" />;
       case 'accidente':
         return <FontAwesome name="car" size={24} color="red" />;

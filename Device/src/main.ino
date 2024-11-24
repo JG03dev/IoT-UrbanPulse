@@ -229,7 +229,7 @@ class AckCallback : public BLECharacteristicCallbacks {
 void setupBLE() {
     Serial.println("Starting BLE work!");
 
-    BLEDevice::init("ESP32-CAM");
+    BLEDevice::init("AP-7 (Km 230)");
     pServer = BLEDevice::createServer();
     pServer->setCallbacks(new MyServerCallbacks());
 
