@@ -129,32 +129,64 @@ class VehicleDetector:
 
     def postprocess_output(self, output, original_size):
         """Process model output to get vehicle detections"""
-        predictions = output[0]
+        predictions = output[0]  # Shape: (1, 84, 8400)
         
-        # Filter for vehicle classes and confidence
-        vehicle_detections = []
-        for pred in predictions[0]:
-            class_id = int(pred[5])
-            confidence = pred[4]
+        # Transpose predictions to expected format
+        predictions = predictions.transpose((0, 2, 1))  # Now shape: (1, 8400, 84)
+        
+        num_classes = predictions.shape[2] - 5  # Subtract box coords + confidence
+        predictions_reshaped = predictions[0]  # Remove batch dimension
+        
+        # Get confidence scores
+        confidence = predictions_reshaped[:, 4]
+        
+        # Use a much lower confidence threshold since the model seems to output very low confidence values
+        CONFIDENCE_THRESHOLD = 5e-4  # 0.00005
+        
+        # Filter by confidence threshold
+        confident_mask = confidence > CONFIDENCE_THRESHOLD
+        if not np.any(confident_mask):
+            return []
             
-            if class_id in self.vehicle_classes and confidence > 0.25:
-                # Convert normalized coordinates to pixel coordinates
-                x1, y1, x2, y2 = pred[:4]
-                vehicle_detections.append({
-                    'bbox': [x1, y1, x2, y2],
-                    'confidence': confidence,
-                    'class_id': class_id
-                })
-                
+        predictions_reshaped = predictions_reshaped[confident_mask]
+        
+        # Get class scores and ids
+        class_scores = predictions_reshaped[:, 5:]
+        class_ids = np.argmax(class_scores, axis=1)
+        
+        # Filter for vehicle classes
+        vehicle_mask = np.isin(class_ids, self.vehicle_classes)
+        if not np.any(vehicle_mask):
+            return []
+            
+        filtered_predictions = predictions_reshaped[vehicle_mask]
+        filtered_class_ids = class_ids[vehicle_mask]
+        
+        # Create detection objects
+        vehicle_detections = []
+        for pred, class_id in zip(filtered_predictions, filtered_class_ids):
+            x1, y1, x2, y2 = pred[:4]
+            conf = pred[4]
+            
+            vehicle_detections.append({
+                'bbox': [float(x1), float(y1), float(x2), float(y2)],
+                'confidence': float(conf),
+                'class_id': int(class_id)
+            })
+        
+        print(f"Found {len(vehicle_detections)} vehicles after filtering")
         return vehicle_detections
+
 
     def calculate_density(self, detections, image_size):
         """Calculate traffic density based on vehicle detections"""
         if not detections:
-            return 0, 'FLUIDO'
+            return 0
             
         # Count vehicles
         vehicle_count = len(detections)
+        print("Raw detections:", detections)
+        print("Number of detections:", len(detections))
         
         # Calculate density metrics
         image_area = image_size[0] * image_size[1]

@@ -25,7 +25,7 @@ BLECharacteristic* pWriteCharacteristic = nullptr;
 BLECharacteristic* pNotifyCharacteristic = nullptr;
 BLECharacteristic* pAckCharacteristic = nullptr;  // New ACK characteristic
 
-const size_t DATA_SIZE = 128;  // Increased for better throughput
+const size_t DATA_SIZE = 510;  // Increased for better throughput
 const unsigned long PACKET_TIMEOUT = 1000;  // 1 second timeout for packet ACK
 
 bool deviceConnected = false;

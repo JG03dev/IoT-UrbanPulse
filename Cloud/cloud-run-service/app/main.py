@@ -19,11 +19,28 @@ storage_client = storage.Client()
 bucket = storage_client.bucket(BUCKET_NAME)
 
 # New map structure: street_id: [vehicle_threshold_for_dense, vehicle_threshold_for_stopped]
-STREET_THRESHOLDS = {
-    1: [10, 20],  # Example thresholds
-    3: [15, 25],
-    # Add more streets as needed
-}
+def get_street_thresholds(street_id):
+    """Get thresholds for a specific street from database"""
+    query = """
+    SELECT threshold_values
+    FROM street_thresholds
+    WHERE street_id = :street_id
+    """
+    result = execute_query(query, param_values={'street_id': street_id})
+    if result and result[0]['threshold_values']:
+        return result[0]['threshold_values']
+    return [5, 10]  # Default thresholds if none found
+
+def calculate_density_status(vehicle_count, street_id):
+    """Calculate density status based on thresholds from database"""
+    thresholds = get_street_thresholds(street_id)  # Get thresholds from database
+    
+    if vehicle_count >= thresholds[1]:
+        return 2  # Stopped
+    elif vehicle_count >= thresholds[0]:
+        return 1  # Dense
+    else:
+        return 0  # Fluid
 
 def execute_query(query, response=True, param_values={}):
     pool = connect_with_connector()
@@ -51,17 +68,6 @@ def get_street_info(street_id):
     """
     result = execute_query(query, param_values={'street_id': street_id})
     return result[0] if result else None
-
-def calculate_density_status(vehicle_count, street_id):
-    """Calculate density status based on thresholds"""
-    thresholds = STREET_THRESHOLDS.get(street_id, [10, 20])  # Default thresholds if not specified
-    
-    if vehicle_count >= thresholds[1]:
-        return 2  # Stopped
-    elif vehicle_count >= thresholds[0]:
-        return 1  # Dense
-    else:
-        return 0  # Fluid
     
 def update_street_density(street_id, new_status, vehicle_count, timestamp):
     """Update street density and create traffic news if status changed"""
@@ -169,10 +175,10 @@ def update_traffic_data(street_id, timestamp, detection_results):
     # Update city status
     update_city_status(street_info['city_id'])
     
-    # Add traffic statistics
+    # Add traffic statistics - Updated to use street_id
     stats_insert = """
-    INSERT INTO traffic_statistics (day, hour, density, traffic_status_id)
-    VALUES (:day, :hour, :density, :traffic_status_id)
+    INSERT INTO traffic_statistics (day, hour, density, street_id)
+    VALUES (:day, :hour, :density, :street_id)
     """
     dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
     execute_query(
@@ -182,7 +188,7 @@ def update_traffic_data(street_id, timestamp, detection_results):
             'day': dt.date(),
             'hour': dt.hour,
             'density': vehicle_count,
-            'traffic_status_id': street_info['city_id']
+            'street_id': street_id  # Changed from traffic_status_id to street_id
         }
     )
 
@@ -234,8 +240,6 @@ def upload_image():
 
         timestamp = request.form.get('timestamp', datetime.now().strftime("%Y%m%d_%H%M%S"))
         street_id = int(request.form.get('device_id'))  # Now expecting street_id instead of device_id
-
-        thresholds = STREET_THRESHOLDS.get(street_id, [10, 20])
 
         # Detect vehicles
         results = detect_vehicles(image)

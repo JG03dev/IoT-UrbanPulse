@@ -21,7 +21,9 @@ DEVICE_CITY = "Sant Cugat"
 
 MAP ={
     "AP-7 (Km 230)": 1,
-    "Rotonda Pere I": 3
+    "AP-7 (Km 200)": 2,
+    "Rotonda Pere I": 3,
+    "C/ Costa i Llobera": 4
 }
 
 class ESP32CameraClient:
@@ -118,7 +120,7 @@ class ESP32CameraClient:
             data = {
                 'timestamp': timestamp,
                 'city': self.city,
-                'device_id': MAP[self.connected_device],
+                'device_id': int(MAP[self.connected_device]),
                 'size': str(len(image_data))  # Convert to string to ensure it's form-data compatible
             }
             
@@ -202,9 +204,9 @@ class ESP32CameraClient:
              # Validate JPEG structure
             if self.validate_jpeg_data(self.image_data):
                 print("JPEG structure validation passed")
-                cloud_result = await self.send_to_cloud(self.image_data)
-                if cloud_result:
-                    print("Image successfully processed and stored in cloud")
+                #cloud_result = await self.send_to_cloud(self.image_data)
+                #if cloud_result:
+                #    print("Image successfully processed and stored in cloud")
             else:
                 print("JPEG structure validation failed!")
                 # Save corrupted data for analysis

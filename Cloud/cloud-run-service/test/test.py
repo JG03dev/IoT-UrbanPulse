@@ -11,7 +11,7 @@ def test_upload():
     print(f"Health check response: {health_response.json()}")
     
     # Create a small test image if you don't have one
-    test_image_path = Path('test_image.jpg')
+    test_image_path = Path('denso.jpg')
     if not test_image_path.exists():
         from PIL import Image
         import numpy as np
@@ -23,7 +23,7 @@ def test_upload():
     
     # Upload the image
     with open(test_image_path, 'rb') as f:
-        files = {'image': ('accident_image.jpg', f, 'image/jpeg')}
+        files = {'image': ('denso.jpg', f, 'image/jpeg')}
         response = requests.post(url, data={'device_id': 1}, files=files)
     
     print(f"Status Code: {response.status_code}")
