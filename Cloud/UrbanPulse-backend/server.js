@@ -100,11 +100,38 @@ const setupServer = async () => {
       }
     });
 
+    // New endpoint for street search
+    app.get('/traffic/streets/search', async (req, res) => {
+      try {
+        const { query } = req.query;
+        const searchQuery = `
+          SELECT 
+            id,
+            name,
+            density,
+            (SELECT city FROM traffic_status ts WHERE ts.id = streets.city_id) as city
+          FROM streets
+          WHERE name ILIKE $1
+          ORDER BY name
+          LIMIT 10
+        `;
+        const streets = await pool.query(searchQuery, [`%${query}%`]);
+        res.json(streets.rows);
+      } catch (error) {
+        console.error('Error searching streets:', error);
+        res.status(500).json({ error: 'Failed to search streets' });
+      }
+    });
+
+    // Modified monthly stats endpoint to work with street_id
     app.get('/traffic/stats/monthly', async (req, res) => {
       try {
-        const { month } = req.query;
+        const { month, street_id } = req.query;
         if (!month || month < 1 || month > 12) {
           return res.status(400).json({ error: "Invalid month value" });
+        }
+        if (!street_id) {
+          return res.status(400).json({ error: "Street ID is required" });
         }
 
         const result = await pool.query(
@@ -114,10 +141,11 @@ const setupServer = async () => {
             ROUND(AVG(density), 2) AS avg_density
           FROM traffic_statistics
           WHERE EXTRACT(MONTH FROM day) = $1
+            AND street_id = $2
           GROUP BY TO_CHAR(day, 'DY')
           ORDER BY TO_CHAR(day, 'DY');
           `,
-          [month]
+          [month, street_id]
         );
 
         const dayMapping = {
@@ -152,22 +180,24 @@ const setupServer = async () => {
       }
     });
 
+    // Modified daily stats endpoint to work with street_id
     app.get('/traffic/stats/daily', async (req, res) => {
       try {
-        const { day } = req.query;
+        const { day, street_id } = req.query;
 
         if (!day) {
           return res.status(400).json({ error: 'Day parameter is required' });
         }
+        if (!street_id) {
+          return res.status(400).json({ error: 'Street ID is required' });
+        }
 
-        // Modified to include city information
         const stats = await pool.query(`
-          SELECT ts.hour, ts.density 
-          FROM traffic_statistics ts
-          JOIN traffic_status tst ON ts.traffic_status_id = tst.id
-          WHERE ts.day = $1 AND tst.city = 'Sant Cugat'
-          ORDER BY ts.hour
-        `, [day]);
+          SELECT hour, density 
+          FROM traffic_statistics 
+          WHERE day = $1 AND street_id = $2
+          ORDER BY hour
+        `, [day, street_id]);
 
         const hours = Array.from({ length: 24 }, (_, i) => i);
         const densities = Array(24).fill(0);
@@ -188,7 +218,6 @@ const setupServer = async () => {
       }
     });
 
-    // New endpoint to get street status
     app.get('/traffic/streets', async (req, res) => {
       try {
         const query = `
