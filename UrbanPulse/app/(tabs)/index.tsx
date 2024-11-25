@@ -15,9 +15,9 @@ export default function HomeScreen() {
   }, []);
 
   const trafficBannerImages = {
-    FLUIDO: require('../../assets/images/fondo-fluido.png'),
-    DENSO: require('../../assets/images/trafico-denso.png'),
-    PARADO: require('../../assets/images/trafico-parado.png'),
+    'FLUIDO': require('../../assets/images/fondo-fluido.png'),
+    'DENSO': require('../../assets/images/trafico-denso.png'),
+    'PARADO': require('../../assets/images/trafico-parado.png'),
   };
 
   const [newsData, setNewsData] = useState([]);
@@ -27,17 +27,18 @@ export default function HomeScreen() {
       .then(response => response.json())
       .then(data => {
         console.log("Fetched Data:", data); // Log the returned data
-        setNewsData(data); // Set the state with the fetched data
+        setNewsData(data.filter(news => news.city === user.city)); // Set the state with the fetched data
+        console.log(trafficStatus)
       })
   }, []);
 
   const getStatusIcon = (status) => {
     switch (status) {
-      case 'fluido':
+      case 'FLUIDO':
         return <FontAwesome name="car" size={24} color="green" />;
-      case 'denso':
+      case 'DENSO':
         return <FontAwesome name="car" size={24} color="orange" />;
-      case 'parado':
+      case 'PARADO':
         return <FontAwesome name="car" size={24} color="red" />;
       case 'accidente':
         return <FontAwesome name="car" size={24} color="red" />;
@@ -47,32 +48,53 @@ export default function HomeScreen() {
         return null;
     }
   };
-
   return (
     <View style={styles.container}>
       <Text style={styles.greeting}>Buenos días, {user.name.toUpperCase()}</Text>
       <Text style={styles.cityInfo}>Hoy el tráfico en {user.city} es...</Text>
-
       <View style={styles.bannerContainer}>
         <Image source={trafficBannerImages[trafficStatus]} style={styles.bannerImage} />
         <View style={styles.centeredTextContainer}>
           <Text style={styles.bannerText}>{trafficStatus}</Text>
         </View>
       </View>
-
       <Text style={styles.sectionTitle}>Novedades cerca de ti</Text>
       <FlatList
         data={newsData}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <View style={styles.newsItem}>
-            <View>
-              <Text style={styles.newsLocation}>{item.location}</Text>
-              <Text style={styles.newsTime}>{item.time}</Text>
+        renderItem={({ item }) => {
+          // Format the date to relative time
+          const getRelativeTime = (timestamp) => {
+            const now = new Date();
+            const date = new Date(timestamp);
+            const diffInMinutes = Math.floor((now - date) / (1000 * 60));
+  
+            if (diffInMinutes < 1) return 'Ahora mismo';
+            if (diffInMinutes < 60) return `Hace ${diffInMinutes} minutos`;
+            if (diffInMinutes < 1440) {
+              const hours = Math.floor(diffInMinutes / 60);
+              return `Hace ${hours} ${hours === 1 ? 'hora' : 'horas'}`;
+            }
+            // If more than 24 hours, show the date
+            return date.toLocaleDateString('es-ES', {
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit'
+            });
+          };
+  
+          return (
+            <View style={styles.newsItem}>
+              <View>
+                <Text style={styles.newsLocation}>{item.street_name}</Text>
+                <Text style={styles.newsTime}>{getRelativeTime(item.time)}</Text>
+              </View>
+              <View style={styles.newsIcon}>{getStatusIcon(item.status)}</View>
             </View>
-            <View style={styles.newsIcon}>{getStatusIcon(item.status)}</View>
-          </View>
-        )}
+          );
+        }}
       />
     </View>
   );

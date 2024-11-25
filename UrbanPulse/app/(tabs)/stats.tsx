@@ -7,47 +7,84 @@ import { Calendar } from 'react-native-calendars';
 
 const screenWidth = Dimensions.get('window').width;
 
+interface Street {
+  id: number;
+  name: string;
+  city: string;
+  density: number;
+}
+
+const MONTH_LABELS = [
+  'ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 
+  'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'
+];
+
 export default function StatsScreen() {
   const [showMonthlyDensity, setShowMonthlyDensity] = useState(false);
   const [showDailyDensity, setShowDailyDensity] = useState(false);
-  const [selectedDay, setSelectedDay] = useState('2024-10-01'); // Día seleccionado
-  const [selectedMonth, setSelectedMonth] = useState(10); // Mes seleccionado
+  const [selectedDay, setSelectedDay] = useState('2024-10-01');
+  const [selectedMonth, setSelectedMonth] = useState(10);
   const [search, setSearch] = useState('');
+  const [searchResults, setSearchResults] = useState<Street[]>([]);
+  const [selectedStreet, setSelectedStreet] = useState<Street | null>(null);
+  const [showSearchResults, setShowSearchResults] = useState(false);
 
   const toggleMonthlyDensity = () => setShowMonthlyDensity(!showMonthlyDensity);
   const toggleDailyDensity = () => setShowDailyDensity(!showDailyDensity);
-  const backendUrl = process.env.REACT_APP_BACKEND_URL;
+  
+  const API_BASE_URL = 'https://traffic-api-759489771569.europe-southwest1.run.app';
 
+  // Street search effect
+  useEffect(() => {
+    if (search.length >= 2) {
+      fetch(`${API_BASE_URL}/traffic/streets/search?query=${encodeURIComponent(search)}`)
+        .then(response => response.json())
+        .then(data => {
+          setSearchResults(data);
+          setShowSearchResults(true);
+        })
+        .catch(error => console.error('Error searching streets:', error));
+    } else {
+      setSearchResults([]);
+      setShowSearchResults(false);
+    }
+  }, [search]);
 
-  const months = [1,2,3,4,5,6,7,8,9,10,11,12];
-
-  // const monthlyData = {
-  //   labels: ["LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM"],
-  //   datasets: [{ data: [300, 500, 200, 400, 600, 350, 450] }],
-  // };
-
+  // Monthly stats effect
   const [monthlyData, setMonthlyData] = useState(null);
   
   useEffect(() => {
-    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/stats/monthly?month=${selectedMonth}`)
-      .then(response => response.json())
-      .then(data => {
-        console.log("Fetched monthly Data:", data); // Log the returned data
-        setMonthlyData(data); // Set the state with the fetched data
-      })
-  }, [selectedMonth]);
+    if (selectedStreet) {
+      fetch(`${API_BASE_URL}/traffic/stats/monthly?month=${selectedMonth}&street_id=${selectedStreet.id}`)
+        .then(response => response.json())
+        .then(data => {
+          console.log("Fetched monthly Data:", data);
+          setMonthlyData(data);
+        })
+        .catch(error => console.error('Error fetching monthly stats:', error));
+    }
+  }, [selectedMonth, selectedStreet]);
 
+  // Daily stats effect
   const [dailyData, setDailyData] = useState(null);
 
   useEffect(() => {
-    console.log("Selected day:", selectedDay); // Log the returned data
-    fetch(`https://traffic-api-759489771569.europe-southwest1.run.app/traffic/stats/daily?day=${selectedDay}`)
-      .then(response => response.json())
-      .then(data => {
-        console.log("Fetched daily data:", data); // Log the returned data
-        setDailyData(data); // Set the state with the fetched data
-      });
-  }, [selectedDay]);
+    if (selectedStreet) {
+      fetch(`${API_BASE_URL}/traffic/stats/daily?day=${selectedDay}&street_id=${selectedStreet.id}`)
+        .then(response => response.json())
+        .then(data => {
+          console.log("Fetched daily data:", data);
+          setDailyData(data);
+        })
+        .catch(error => console.error('Error fetching daily stats:', error));
+    }
+  }, [selectedDay, selectedStreet]);
+
+  const handleStreetSelect = (street: Street) => {
+    setSelectedStreet(street);
+    setSearch(street.name);
+    setShowSearchResults(false);
+  };
 
   const chartConfig = {
     backgroundColor: "#ffffff",
@@ -77,103 +114,127 @@ export default function StatsScreen() {
       fontSize: 10,
     },
   };
-  
+
+  const months = [1,2,3,4,5,6,7,8,9,10,11,12];  
 
   return (
     <ScrollView style={styles.container}>
-      {/* Título principal */}
       <Text style={styles.title}>Nuestros datos</Text>
 
-      {/* Buscador y título de calle */}
-      <TextInput
-        style={styles.searchInput}
-        placeholder="Buscar una calle..."
-        placeholderTextColor="#555"
-        value={search}
-        onChangeText={setSearch}
-      />
-      <Text style={styles.streetTitle}>AP-7 (KM 230)</Text>
-
-      {/* Selección de mes para Densidad Media por Mes */}
-      <TouchableOpacity style={styles.card} onPress={toggleMonthlyDensity}>
-        <Text style={styles.cardTitle}>Densidad media de tráfico por mes</Text>
-        <FontAwesome name={showMonthlyDensity ? "chevron-up" : "chevron-down"} size={20} />
-      </TouchableOpacity>
-      {showMonthlyDensity && (
-        <View style={styles.chartContainer}>
-          <FlatList
-            data={months}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            renderItem={({ item }) => (
+      {/* Search Input and Results */}
+      <View style={styles.searchContainer}>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Buscar una calle..."
+          placeholderTextColor="#555"
+          value={search}
+          onChangeText={setSearch}
+        />
+        {showSearchResults && searchResults.length > 0 && (
+          <View style={styles.searchResults}>
+            {searchResults.map((street) => (
               <TouchableOpacity
-                style={[
-                  styles.monthItem,
-                  item === selectedMonth && styles.selectedMonthItem,
-                ]}
-                onPress={() => setSelectedMonth(item)}
+                key={street.id}
+                style={styles.searchResultItem}
+                onPress={() => handleStreetSelect(street)}
               >
-                <Text style={[
-                  styles.monthText,
-                  item === selectedMonth && styles.selectedMonthText,
-                ]}>
-                  {item}
-                </Text>
+                <Text style={styles.searchResultText}>{street.name}</Text>
+                <Text style={styles.searchResultCity}>{street.city}</Text>
               </TouchableOpacity>
-            )}
-            keyExtractor={(item) => item}
-            contentContainerStyle={styles.monthList}
-          />
-          <View style={styles.innerChartContainer}>
-            <BarChart
-              data={monthlyData}
-              width={screenWidth * 0.85}
-              height={220}
-              yAxisLabel=""
-              yAxisSuffix=""
-              chartConfig={chartConfig}
-              verticalLabelRotation={30}
-              style={styles.chart}
-            />
+            ))}
           </View>
-        </View>
-      )}
+        )}
+      </View>
 
-      {/* Densidad por Horas/Día */}
-      <TouchableOpacity style={styles.card} onPress={toggleDailyDensity}>
-        <Text style={styles.cardTitle}>Densidad del tráfico por horas/día</Text>
-        <FontAwesome name={showDailyDensity ? "chevron-up" : "chevron-down"} size={20} />
-      </TouchableOpacity>
-      {showDailyDensity && (
-        <View>
-          <Calendar
-            onDayPress={(day: { dateString: string }) => setSelectedDay(day.dateString)}
-            markedDates={{
-              [selectedDay]: { selected: true, selectedColor: '#FFD700' },
-            }}
-            theme={{
-              selectedDayBackgroundColor: '#007AFF',
-              selectedDayTextColor: '#ffffff',
-              todayTextColor: '#00adf5',
-              arrowColor: 'black',
-              monthTextColor: 'black',
-            }}
-            style={styles.calendar}
-          />
-          
-          <Text style={styles.selectedDayText}>Densidad para {selectedDay}</Text>
-          <View style={styles.innerChartContainer}>
-            <LineChart
-              data={dailyData}
-              width={screenWidth * 0.85}
-              height={220}
-              yAxisLabel=""
-              yAxisSuffix=""
-              chartConfig={dailyChartConfig}
-              style={styles.chart}
-            />
-          </View>
-        </View>
+      {selectedStreet ? (
+        <>
+          <Text style={styles.streetTitle}>{selectedStreet.name}</Text>
+          <Text style={styles.cityText}>{selectedStreet.city}</Text>
+
+          {/* Monthly Density Section */}
+          <TouchableOpacity style={styles.card} onPress={toggleMonthlyDensity}>
+            <Text style={styles.cardTitle}>Densidad media de tráfico por mes</Text>
+            <FontAwesome name={showMonthlyDensity ? "chevron-up" : "chevron-down"} size={20} />
+          </TouchableOpacity>
+          {showMonthlyDensity && monthlyData && (
+            <View style={styles.chartContainer}>
+              <FlatList
+                data={months}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={[
+                      styles.monthItem,
+                      item === selectedMonth && styles.selectedMonthItem,
+                    ]}
+                    onPress={() => setSelectedMonth(item)}
+                  >
+                    <Text style={[
+                      styles.monthText,
+                      item === selectedMonth && styles.selectedMonthText,
+                    ]}>
+                      {MONTH_LABELS[item - 1]}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                keyExtractor={(item) => item.toString()}
+                contentContainerStyle={styles.monthList}
+              />
+              <View style={styles.innerChartContainer}>
+                <BarChart
+                  data={monthlyData}
+                  width={screenWidth * 0.85}
+                  height={220}
+                  yAxisLabel=""
+                  yAxisSuffix=""
+                  chartConfig={chartConfig}
+                  verticalLabelRotation={30}
+                  style={styles.chart}
+                />
+              </View>
+            </View>
+          )}
+
+          {/* Daily Density Section */}
+          <TouchableOpacity style={styles.card} onPress={toggleDailyDensity}>
+            <Text style={styles.cardTitle}>Densidad del tráfico por horas/día</Text>
+            <FontAwesome name={showDailyDensity ? "chevron-up" : "chevron-down"} size={20} />
+          </TouchableOpacity>
+          {showDailyDensity && dailyData && (
+            <View>
+              <Calendar
+                onDayPress={(day: { dateString: string }) => setSelectedDay(day.dateString)}
+                markedDates={{
+                  [selectedDay]: { selected: true, selectedColor: '#FFD700' },
+                }}
+                theme={{
+                  selectedDayBackgroundColor: '#007AFF',
+                  selectedDayTextColor: '#ffffff',
+                  todayTextColor: '#00adf5',
+                  arrowColor: 'black',
+                  monthTextColor: 'black',
+                }}
+                style={styles.calendar}
+              />
+              
+              <Text style={styles.selectedDayText}>Densidad para {selectedDay}</Text>
+              <View style={styles.innerChartContainer}>
+                <LineChart
+                  data={dailyData}
+                  width={screenWidth * 0.85}
+                  height={220}
+                  yAxisLabel=""
+                  yAxisSuffix=""
+                  chartConfig={dailyChartConfig}
+                  style={styles.chart}
+                />
+              </View>
+            </View>
+          )}
+        </>
+      ) : (
+        <Text style={styles.noStreetText}>Por favor, busca y selecciona una calle para ver sus estadísticas.</Text>
       )}
     </ScrollView>
   );
@@ -191,20 +252,64 @@ const styles = StyleSheet.create({
     color: '#333',
     marginBottom: 20,
   },
+  searchContainer: {
+    position: 'relative',
+    zIndex: 1000,
+  },
   searchInput: {
     height: 40,
     borderColor: '#ccc',
     borderWidth: 1,
     borderRadius: 20,
-    paddingHorizontal: 10,
+    paddingHorizontal: 15,
     marginBottom: 25,
     backgroundColor: '#fff',
+  },
+  searchResults: {
+    position: 'absolute',
+    top: 45,
+    left: 0,
+    right: 0,
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    zIndex: 1000,
+  },
+  searchResultItem: {
+    padding: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
+  },
+  searchResultText: {
+    fontSize: 16,
+    color: '#333',
+  },
+  searchResultCity: {
+    fontSize: 12,
+    color: '#666',
+    marginTop: 4,
   },
   streetTitle: {
     fontSize: 24,
     fontWeight: 'bold',
-    marginBottom: 20,
+    marginBottom: 5,
     textAlign: 'center',
+  },
+  cityText: {
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  noStreetText: {
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+    marginTop: 40,
   },
   card: {
     backgroundColor: '#E0F7FA',

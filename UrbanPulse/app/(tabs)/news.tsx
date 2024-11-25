@@ -45,7 +45,7 @@ export default function NewsScreen() {
         renderItem={({ item }) => (
           <View style={styles.newsItem}>
             <View>
-              <Text style={styles.newsLocation}>{item.location}</Text>
+              <Text style={styles.newsLocation}>{item.street_name}</Text>
               <Text style={styles.newsTime}>{item.time}</Text>
             </View>
             <View style={styles.newsIcon}>{getStatusIcon(item.status)}</View>
